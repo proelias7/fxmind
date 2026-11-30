@@ -392,12 +392,8 @@ const UPDATED_GLOW_SVG = BRAND_SVG
   .replace('</defs>', '</defs><g transform="translate(360 0) scale(-1 1)">').replace('</svg>', '</g></svg>')
   .replace(/#7c6cf0/g, '#2f9a5e').replace(/#8f7ff0/g, '#3fae6e').replace(/#b3a6ff/g, '#7fe0a4').replace(/#c9bdff/g, '#a8ecc2').replace(/#9a86ff/g, '#4cbf7c')
   .replace(/stop-opacity="([0-9.]+)"/g, (_m, v: string) => `stop-opacity="${(Number(v) * 0.6).toFixed(3)}"`)
-// The settings panel wears the Updated card's look: near black, a dim edge in the theme's hue, the brand art mirrored
-// to the left behind the title (the theme tints its violet), and the texture on the right.
-const PANEL_GLOW_SVG = BRAND_SVG
-  .replace('preserveAspectRatio="xMaxYMid slice"', 'preserveAspectRatio="xMinYMid slice"')
-  .replace('</defs>', '</defs><g transform="translate(360 0) scale(-1 1)">').replace('</svg>', '</g></svg>')
-  .replace(/stop-opacity="([0-9.]+)"/g, (_m, v: string) => `stop-opacity="${(Number(v) * 0.6).toFixed(3)}"`)
+// The band's wash stretched to any box: the settings panel takes the dashboard's colour, edge to edge.
+const PANEL_WASH_SVG = BRAND_SVG.replace('preserveAspectRatio="xMaxYMid slice"', 'preserveAspectRatio="none"')
 let PANEL_EDGE = '#2e2650'
 // The Share icon: an arrow leaving a tray, white like the GitHub mark beside it.
 const SHARE_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 16 16"><path fill="none" stroke="#ffffff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" d="M8 10V1.8M4.8 4.8L8 1.6l3.2 3.2M2.5 8.5v4.8c0 .4.3.7.7.7h9.6c.4 0 .7-.3.7-.7V8.5"/></svg>`
@@ -5152,7 +5148,7 @@ Saved to ${out}.md and .json` }
         )
        )
        const upkeep = [
-        ...(ownVersion ? [<Text key="settings-version" color="#6b6b73">v{ownVersion}</Text>] : []),
+        ...(ownVersion ? [<Text key="settings-version" color="#b4b4bc">v{ownVersion}</Text>] : []),
         // A terminal without link support prints the whole address after the label, so there it copies instead.
         term ? (
           <Button key="settings-bug" plain dimColor label="Report" onPress={async () => {
@@ -5160,7 +5156,7 @@ Saved to ${out}.md and .json` }
             $.ui.toast(tr(r.isCopied ? `Bug report link copied: ${bugUrl}` : `fxmind: report a bug at ${bugUrl}`))
           }} />
         ) : (
-          <Text key="settings-bug-link" color="#9a9aa3"><Link href={bugUrl} label="Report" /></Text>
+          <Text key="settings-bug-link" color={DASH_TEXT}><Link href={bugUrl} label="Report" /></Text>
         ),
       ]
       return (
@@ -5172,9 +5168,10 @@ Saved to ${out}.md and .json` }
           {/* The Updated card's look over the whole panel: one near-black surface, the texture on the right and the
               brand glow behind the title. No wash stretched over the rows (it ended partway down, a block of colour). */}
           {term ? null : textureLayer({ Box, Svg }, 'settings', true)}
+          {/* The band's own wash (BRAND_SVG), stretched over the whole panel so it is the colour of the band above. */}
           {term ? null : (
-            <Box key="settings-art" position="absolute" top={-1} left={0} height={FROST_HEIGHT * 2}>
-              <Svg source={PANEL_GLOW_SVG} alt="fxmind" width={fitPx(FROST_WIDTH * 2)} height={FROST_HEIGHT * 2} />
+            <Box key="settings-art" position="absolute" top={-1} bottom={-1} left={0} right={0} overflow="hidden">
+              <Svg source={PANEL_WASH_SVG} alt="fxmind" width={fitPx(960)} height={TEXTURE_TALL_H * 2} />
             </Box>
           )}
           {term ? null : introLayer({ Box, Svg }, 'settings', await introShows($, 'settings'))}
@@ -5197,7 +5194,7 @@ Saved to ${out}.md and .json` }
             {Svg && !term ? <Svg source={SETTINGS_TITLE} alt="fxmind" width={92} height={28} /> : <Text color={DASH_TEXT} bold>fxmind</Text>}
             {/* Inside a part: Back to the cards, then the part's name. */}
             {card === null ? (
-              <Text dimColor>Chat</Text>
+              <Text color={DASH_TEXT}>Chat</Text>
             ) : (
               <Box key="settings-trail" flexDirection="row" alignItems="center" gap={1}>
                 {/* A real button: a dim "Settings" in a trail did not read as a way back. */}
