@@ -150,9 +150,13 @@ function parseFrontmatter(content) {
 
 function parseIndexRows(content) {
   const rows = new Map();
+  let generated = false;
 
   for (const line of content.split(/\r?\n/)) {
-    if (!line.startsWith("|") || line.includes("Topic |") || line.includes("---")) {
+    // The generated "Learned facts" block lists atoms.json topics, not topic files.
+    if (line.includes("<!-- fxmind:learned-facts:start -->")) generated = true;
+    if (line.includes("<!-- fxmind:learned-facts:end -->")) { generated = false; continue; }
+    if (generated || !line.startsWith("|") || line.includes("Topic |") || line.includes("---")) {
       continue;
     }
 
@@ -989,7 +993,7 @@ function runGraphCli(argv = process.argv.slice(3)) {
     console.log(`  html     → ${paths.htmlPath}`);
     if (paths.memoryIndex) {
       console.log(
-        `  index    → ${paths.memoryIndex.path} (${paths.memoryIndex.count} memories)`,
+        `  index    → ${paths.memoryIndex.path} (${paths.memoryIndex.count} memories, ${paths.memoryIndex.facts || 0} learned facts)`,
       );
     }
 
