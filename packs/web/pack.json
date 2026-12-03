@@ -1,14 +1,15 @@
 {
   "id": "web",
   "label": "Web",
-  "description": "Web apps — frontend (React/Vue/Next), backend APIs (Node/Python/PHP), databases, security, tests and accessibility",
+  "description": "Web apps — frontend (React/Vue/Next), backend APIs (Node/Python/PHP), databases, security (incl. Cloudflare security-audit skill), tests and accessibility",
   "skills": {
     "localPath": "skills"
   },
   "defaultSkills": [
     "web-development",
     "web-frontend",
-    "web-backend"
+    "web-backend",
+    "security-audit"
   ],
   "detect": {
     "files": [

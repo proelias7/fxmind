@@ -4,6 +4,7 @@
 - UI (components, pages, styles, forms, client state): `web-frontend/SKILL.md` (+ `accessibility.md`).
 - API, server actions, jobs, auth, database: `web-backend/SKILL.md` (+ `database.md`) and `web-development/api.md`.
 - Tests: `web-development/testing.md`.
+- Security review, vulnerability research, pen test or full security audit: `security-audit/SKILL.md` (guidance mode by default; full six-phase audit only when explicitly asked).
 
 Use the project's own scripts (`package.json` scripts, `Makefile`, `composer.json`, `pyproject.toml`) for lint, typecheck, test and build — read them, never guess commands. Never run destructive DB commands (reset, drop, migrate on a shared/production URL) without explicit approval; check which `DATABASE_URL`/env the command uses first.
 

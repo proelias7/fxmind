@@ -29,6 +29,7 @@ const TEXT_MIME = {
   ".yaml": "application/yaml",
   ".yml": "application/yaml",
   ".js": "text/javascript",
+  ".cjs": "text/javascript",
   ".ts": "text/plain",
   ".lua": "text/plain",
   ".html": "text/html",
