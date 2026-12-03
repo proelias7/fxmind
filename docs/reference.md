@@ -558,7 +558,7 @@ The example JSON is for `fxmind_db_query`; `fxmind_db_status`/`explore` need onl
 | Pack | Detected by | Skills | Source |
 |------|-------------|--------|--------|
 | `fivem` | `fxmanifest.lua` | `fivem-development`, `vrp-framework`, `qbcore-framework`, `qbox-framework`, `esx-framework`, `fivem-react-nui` | [fivem-skill](https://github.com/proelias7/fivem-skill) |
-| `web` | `package.json`, `composer.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Gemfile`, `index.html` | `web-development` (security, architecture, API, communication, performance, style, testing, quality gates), `web-frontend` (components, state, forms, accessibility), `web-backend` (handlers, auth, jobs, database) | bundled in `packs/web/skills` |
+| `web` | `package.json`, `composer.json`, `pyproject.toml`, `requirements.txt`, `go.mod`, `Gemfile`, `index.html` | `web-development` (security, architecture, API, communication, performance, style, testing, quality gates), `web-frontend` (components, state, forms, accessibility), `web-backend` (handlers, auth, jobs, database), `security-audit` (Cloudflare's [security-audit-skill](https://github.com/cloudflare/security-audit-skill), MIT) | bundled in `packs/web/skills` |
 
 Each pack also installs its principles, domain routing, minimum evidence, topic catalog, design template, reference template and audit procedure. A pack declares in `pack.json` how the Gate V reviewer loads its rubric (`review`), where corrections are promoted (`correctionTargets`) and how it is detected (`detect`). Skills come from `skills.localPath` (bundled), a sibling checkout or a git repo.
 

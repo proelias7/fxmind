@@ -26,6 +26,7 @@ description: Web development best practices for any stack (React, Next.js, Vue, 
 | Topic | File | Key sections |
 |-------|------|--------------|
 | Validation, authorization, secrets, injection, XSS, CSRF/CORS, uploads, rate limits | [security.md](security.md) | §1–§8 |
+| Security review, vulnerability hunting, pen test, full security audit | [../security-audit/SKILL.md](../security-audit/SKILL.md) | modes, severity |
 | Layers, folder structure, state ownership, dependencies | [architecture.md](architecture.md) | §1–§5 |
 | HTTP/REST design, status codes, errors, pagination, versioning, idempotency | [api.md](api.md) | §1–§7 |
 | Client ↔ server data flow, fetching, caching on the client, realtime | [communication.md](communication.md) | §1–§5 |

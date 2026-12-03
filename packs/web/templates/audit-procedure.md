@@ -15,6 +15,7 @@ Read `.fxmind/policy/web-principles.md` first, then on demand from `.fxmind/skil
 | `web-frontend/SKILL.md` + `accessibility.md` | pages/components in scope |
 | `web-development/style.md` + `architecture.md` | always (Pass 5) |
 | `web-development/testing.md` | Pass 6 |
+| `security-audit/SKILL.md` + `ATTACK-CLASSES.md` (+ `WEB-PROTOCOL-AND-AUTH.md`, `CLIENT-SIDE.md`, `DATA-ISOLATION-AND-LIFECYCLE.md` as relevant) | Pass 2 depth: candidate gate (boundary + result), severity anchors; full audit workflow only if the user asks for one |
 
 Read `.fxmind/reference.md` if present.
 
