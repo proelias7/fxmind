@@ -5932,7 +5932,7 @@ Saved to ${out}.md and .json` }
           overflow="hidden"
           backgroundColor={ICE_BG}
           borderStyle="round"
-          borderColor={ICE_EDGE}
+          borderColor="#00000000"
         >
           {/* Taller than the band and clipped by it, so the frost reaches every edge on the right. */}
           {textureLayer({ Box, Svg }, 'frost')}
