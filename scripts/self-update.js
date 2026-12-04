@@ -70,6 +70,9 @@ function updateGlobalInstall() {
   } catch (error) {
     const reason = String(error.message).trim().slice(0, 160);
     console.log(`[Self-update] default global install failed (${reason}).`);
+    // Background auto-update: a busy file (e.g. a running MCP) is retried later,
+    // not moved to another prefix the IDE config does not point at.
+    if (process.env.FXMIND_SELF_UPDATE_NO_FALLBACK === "1") throw error;
     console.log(`[Self-update] retrying into ${fallbackPrefix()} ...`);
     execSync(`npm install -g --prefix "${fallbackPrefix()}" ${GITHUB_PKG}`, {
       stdio: "inherit",

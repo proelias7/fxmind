@@ -480,11 +480,16 @@ The server speaks MCP **2026-07-28** (stateless: `server/discover`, per-request 
 
 Skip with `--no-mcp`. Refresh with `fxmind --update -y` (copies only files that differ from this CLI, then stamps `cliVersion` in `.fxmind/packs.json`) or `fxmind hooks install`. If everything already matches, it prints `Already up to date` and exits. Restart the MCP client after changes.
 
-### Auto update check (Cursor)
+### Automatic update
 
-When Cursor hooks are installed, `sessionStart` runs `.cursor/hooks/update-notifier.js` (at most one network check per 24h). If a newer fxmind version or project layout is available, the agent receives context to **tell you in chat** and ask (AskQuestion) whether to run `fxmind --update -y`. Memories are preserved; the agent runs the CLI only after you confirm.
+fxmind updates itself. When the MCP server starts (any agent) and on Cursor's `sessionStart` hook, it checks the latest release (at most one network check per 24h). If a newer version is out, it runs `fxmind --update -y --target <project>` in a **detached background process**: the global runtime is reinstalled, then the project's skills, templates and hooks are refreshed. A project that another project's update already moved to the new runtime (its `cliVersion` in `.fxmind/packs.json` is older) is only refreshed. Memories, `atoms.json` and the knowledge graph are preserved.
 
-Opt out: set `"autoUpdateCheck": false` in `.fxmind/packs.json`, or `FXMIND_NO_UPDATE_CHECK=1`.
+- One update at a time per machine (`~/.fxmind/auto-update.lock`); output in `~/.fxmind/auto-update.log`, outcome in `~/.fxmind/auto-update.json`.
+- A failed attempt (e.g. a file busy on Windows while an IDE runs the old MCP) is retried after 6 h; it never moves fxmind to another npm prefix.
+- The outcome is told to the agent once: in the next session's context (Cursor) or appended to the first fxmind tool result. Restart the IDE/CLI to load the new MCP and hooks.
+- A development checkout (fxmind not installed from npm) is never updated automatically.
+
+Opt out of automatic updates (check and suggest only): `"autoUpdate": false` in `.fxmind/packs.json`, or `FXMIND_NO_AUTO_UPDATE=1`. Disable the check entirely: `"autoUpdateCheck": false` or `FXMIND_NO_UPDATE_CHECK=1`.
 
 ### Local FiveM RCON (dev, no txAdmin)
 

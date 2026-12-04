@@ -4,7 +4,7 @@ Create **small, source-grounded atomic facts** linked to code symbols, not one l
 
 ## Scope
 
-- `/fxmind learn list`: show known topics and atom counts using `fxmind_query` or the atomic index; legacy `.fxmind/memory/_index.md` is an optional historical reference.
+- `/fxmind learn list`: show known topics and fact counts from the generated **Learned facts** block of `.fxmind/memory/_index.md` (or `factTopics` in `memory-index.json`); use `fxmind_query` for the facts themselves.
 - `/fxmind learn <topic>`: investigate only the requested topic and produce a handful of independent, searchable facts.
 - If this is a general question, do not run learn or gates. Use `fxmind_query` instead.
 
@@ -28,7 +28,7 @@ Create **small, source-grounded atomic facts** linked to code symbols, not one l
    }
    ```
    This is a shape example, **not** a claim about the current repository. Supply actual source-relative path and an **exact substring** found in that source file. If evidence cannot be verified, **do not save** the fact.
-5. The MCP records evidence, file hash and line in a global per-project store and rebuilds the atomic graph. It deduplicates and ignores stale facts when their source changes. A later `fxmind_query` retrieves just the matching snippets.
+5. The MCP records evidence, file hash and line in `.fxmind/memory/atoms.json` (shared via git), rebuilds the atomic graph and refreshes the generated **Learned facts** block of `.fxmind/memory/_index.md`. It deduplicates and ignores stale facts when their source changes. A later `fxmind_query` retrieves just the matching snippets. Remind the user to commit `atoms.json` and `_index.md`.
 6. If MCP is unavailable, do not manufacture a local memory file. Explain the limitation and use `fxmind memory index` when CLI access resumes.
 
 ## Constraints
