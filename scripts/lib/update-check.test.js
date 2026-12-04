@@ -98,7 +98,7 @@ describe("hooks sessionStart wiring", () => {
     assert.ok(commands.includes("node .cursor/hooks/memory-first.js sessionStart"));
     const notifier = specs.find((s) => s.command === "node .cursor/hooks/update-notifier.js");
     const freshness = specs.find((s) => s.command === "node .cursor/hooks/graph-freshness.js");
-    assert.equal(normalizeHookSpec(notifier).timeout, 8);
+    assert.equal(normalizeHookSpec(notifier).timeout, 15);
     assert.equal(normalizeHookSpec(freshness).timeout, 12);
   });
 
