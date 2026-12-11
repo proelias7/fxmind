@@ -13,12 +13,30 @@ This repository packages the existing FXMIND skill and MCP for the portable [Age
 
 ## Installation (marketplace)
 
-This repository is also a plugin marketplace. `plugins/fxmind/` is the skills-only bundle it serves (no MCP, so it never duplicates the project-level server); its skills must stay identical to `skills/` (checked by `scripts/plugin.test.js`).
+This repository is also a plugin marketplace. `plugins/fxmind/` is the bundle it serves: the skills, the Claude Code mod and, for Claude Code, the fxmind MCP (`.mcp.json` + `scripts/plugin-mcp.js`). Its skills and launcher must stay identical to `skills/` and `scripts/plugin-mcp.js` (checked by `scripts/plugin.test.js`).
+
+The bundled MCP never duplicates the project-level server: on a local machine (terminal, desktop app, Remote Control) it stands down and lists no tools when the project's `.mcp.json` already registers `fxmind`. Cloud sessions don't load a repository's `.mcp.json`, so there the plugin's server is the one that runs. Set `FXMIND_PLUGIN_MCP=1` to force the plugin's server.
 
 - Claude Code: `/plugin install fxmind --marketplace proelias7/fxmind`
 - Codex: `codex plugin marketplace add proelias7/fxmind`, then `codex plugin add fxmind@fxmind`
 
 Then ask the agent to "set up fxmind in this project": the `fxmind-setup` skill runs the project installer.
+
+### Claude Projects and cloud sessions
+
+Threads of a Claude Project and other cloud sessions load the plugins on your claude.ai account, but not a repository's `.mcp.json` or hooks, nor anything installed only on your computer. To give them fxmind:
+
+1. **Plugin on your account:** at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), choose **Add**, add the marketplace `proelias7/fxmind` and install `fxmind`. Cloud threads load its skills and MCP.
+2. **Runtime in the cloud environment:** in **Project settings > Environment**, add this to the environment's setup script:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/proelias7/fxmind/main/scripts/cloud-setup.sh | bash
+   ```
+
+   It installs the fxmind runtime globally (`npm install -g github:proelias7/fxmind`). `FXMIND_REF=<tag>` pins a version; it must match the plugin version on your account.
+3. **Initialized repository:** the repository must have `.fxmind/` committed (run `/fxmind init` once on any machine). Cloud containers are thrown away, so memory saved in a thread persists only when it is committed and pushed.
+
+A thread that runs on your computer through Remote Control uses that machine's own Claude Code setup instead: install fxmind there as usual and approve the project's `fxmind` MCP once in that folder.
 
 Knowledge packs (domain skills and rules) can come from any repository: `fxmind pack add <owner/repo>`, or `/fxmind pack add` inside an agent. See [Knowledge packs](packs.md) to write and publish one.
 

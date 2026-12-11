@@ -52,9 +52,44 @@ test("marketplace plugin bundle is skills-only and in sync", () => {
     const rel = path.join("skills", skill, "SKILL.md");
     assert.equal(fs.readFileSync(path.join(ROOT, bundle, rel), "utf8"), fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
   }
-  for (const mcp of [".mcp.json", "mcp.json", ".cursor-plugin"]) {
+  // Claude Code only: the bundle ships the MCP launcher so cloud threads get the tools.
+  assert.deepEqual(json(bundle + "/.mcp.json").mcpServers.fxmind.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/plugin-mcp.js"]);
+  assert.equal(fs.readFileSync(path.join(ROOT, bundle, "scripts", "plugin-mcp.js"), "utf8"),
+    fs.readFileSync(path.join(ROOT, "scripts", "plugin-mcp.js"), "utf8"), "bundled launcher out of sync");
+  for (const mcp of ["mcp.json", ".cursor-plugin"]) {
     assert.equal(fs.existsSync(path.join(ROOT, bundle, mcp)), false, mcp + " would register a second MCP");
   }
+});
+
+test("launcher stands down locally when the project registers its own MCP", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-plugin-standdown-"));
+  try {
+    assert.equal(launcher.shouldStandDown(temp, {}), false);
+    fs.writeFileSync(path.join(temp, ".mcp.json"), JSON.stringify({ mcpServers: { fxmind: { command: "node" } } }));
+    assert.equal(launcher.shouldStandDown(temp, {}), true);
+    assert.equal(launcher.shouldStandDown(temp, { CLAUDE_CODE_REMOTE: "true" }), false, "cloud ignores repo .mcp.json");
+    assert.equal(launcher.shouldStandDown(temp, { FXMIND_PLUGIN_MCP: "1" }), false);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("stand-down server answers initialize and lists no tools", async () => {
+  const { PassThrough } = require("node:stream");
+  const input = new PassThrough();
+  const output = new PassThrough();
+  launcher.serveEmpty(input, output);
+  const lines = [];
+  output.setEncoding("utf8");
+  output.on("data", (chunk) => lines.push(...chunk.split("\n").filter(Boolean)));
+  input.write(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18" } }) + "\n");
+  input.write(JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) + "\n");
+  input.write(JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" }) + "\n");
+  await new Promise((resolve) => setImmediate(resolve));
+  const [init, list] = lines.map((line) => JSON.parse(line));
+  assert.equal(lines.length, 2);
+  assert.equal(init.result.protocolVersion, "2025-06-18");
+  assert.deepEqual(list.result.tools, []);
 });
 
 test("launcher refuses unknown, uninitialized, or self-owned target", () => {
@@ -67,6 +102,8 @@ test("launcher refuses unknown, uninitialized, or self-owned target", () => {
     fs.writeFileSync(path.join(temp, ".fxmind", "packs.json"), '{"packs":[]}');
     assert.equal(launcher.projectRoot({ FXMIND_TARGET: temp }), path.resolve(temp));
     assert.equal(launcher.projectRoot({ CLAUDE_PROJECT_DIR: temp }), path.resolve(temp));
+    assert.equal(launcher.projectRoot({}, temp), path.resolve(temp), "initialized cwd is accepted");
+    assert.throws(() => launcher.projectRoot({}, ROOT), /FXMIND_TARGET/);
   } finally {
     fs.rmSync(temp, { recursive: true, force: true });
   }
