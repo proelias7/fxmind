@@ -58,6 +58,14 @@ npx --yes github:proelias7/fxmind jev
 
 Se instalou o CLI globalmente, use `fxmind init` e `fxmind jev`. A chave fica em `~/.fxmind/jev.env`; não a envie pelo chat.
 
+**Projetos do Claude / sessões na nuvem** — instale o plugin na sua conta em [claude.ai/customize/plugins](https://claude.ai/customize/plugins) (marketplace `proelias7/fxmind`) e coloque no script de setup do ambiente da nuvem:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/proelias7/fxmind/main/scripts/cloud-setup.sh | bash
+```
+
+O repositório precisa ter o `.fxmind/` commitado. Detalhes em [docs/plugin.md](docs/plugin.md#claude-projects-and-cloud-sessions).
+
 ## Atualizar
 
 ```bash
