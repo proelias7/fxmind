@@ -41,7 +41,7 @@ const HOOK_SCRIPTS = [
   "pre-commit.js",
 ];
 
-const HOOK_LIB_FILES = ["memory-drift.js", "fxmind-cli.js", "update-check.js", "cleanup-tmp.js", "layout.js", "fs-lock.js", "task-sessions.js", "verification.js", "lua-scope-check.js", "independent-review.js", "ui-impact.js"];
+const HOOK_LIB_FILES = ["memory-drift.js", "fxmind-cli.js", "update-check.js", "auto-update.js", "cleanup-tmp.js", "layout.js", "fs-lock.js", "task-sessions.js", "verification.js", "lua-scope-check.js", "independent-review.js", "ui-impact.js"];
 
 const FXMIND_COMMANDS = {
   preToolUse: [
@@ -56,7 +56,7 @@ const FXMIND_COMMANDS = {
   postToolUse: { command: "node .cursor/hooks/drift-watcher.js", timeout: 15 },
   sessionStart: [
     { command: "node .cursor/hooks/memory-first.js sessionStart", timeout: 5 },
-    { command: "node .cursor/hooks/update-notifier.js", timeout: 8 },
+    { command: "node .cursor/hooks/update-notifier.js", timeout: 15 },
     { command: "node .cursor/hooks/graph-freshness.js", timeout: 12 },
   ],
 };
@@ -515,7 +515,7 @@ Usage:
 Cursor hooks:
   preToolUse   → .cursor/hooks/gate-guard.js      (auto-start Task + enforce Gates A/B; block Write to gates JSON)
   postToolUse  → .cursor/hooks/drift-watcher.js   (memory drift + graph-pending flag)
-  sessionStart → .cursor/hooks/update-notifier.js (new fxmind version → agent asks user to update)
+  sessionStart → .cursor/hooks/update-notifier.js (new fxmind version → background auto-update)
 
 Git pre-commit:
   Blocks commit when staged (non-deleted) code files break topic memories (paths[] → missing file).
@@ -525,7 +525,8 @@ Git pre-commit:
 Env:
   FXMIND_AUTO_TASK=0        disable gate-guard auto-start
   FXMIND_GATE_WARN=1        warn-only (allow edits without gates)
-  FXMIND_NO_UPDATE_CHECK=1  disable sessionStart update notifier`);
+  FXMIND_NO_UPDATE_CHECK=1  disable sessionStart update notifier
+  FXMIND_NO_AUTO_UPDATE=1   check only, never update automatically`);
 }
 
 function parseHookCliArgs(argv) {

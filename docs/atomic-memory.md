@@ -18,7 +18,7 @@ fxmind memory migrate --target "C:\path\to\my-project"
 
 The command builds:
 - `graph/atomic-index.json`: incremental source and Markdown fragments, metadata, evidence, and typed relationships.
-- `memory/atoms.json`: human/agent-learned, source-validated microfacts (created only when learning). This is team knowledge: it sits next to the Markdown memories and is committed with the project, so every agent and teammate shares it. One record per line, sorted by id, so parallel branches merge cleanly; writes are serialized with a file lock. Legacy `graph/manual-atoms.json` is still read and migrated on the next write.
+- `memory/atoms.json`: human/agent-learned, source-validated microfacts (created only when learning). This is team knowledge: it sits next to the Markdown memories and is committed with the project, so every agent and teammate shares it. One record per line, sorted by id, so parallel branches merge cleanly; writes are serialized with a file lock. Its topics are listed in a generated **Learned facts** block of `memory/_index.md` (between `<!-- fxmind:learned-facts:start/end -->`) and in `factTopics` of `memory-index.json`, so agents routing through the index see them. A change to `atoms.json` (git pull, branch switch, another agent) marks the atomic index and the graph stale. Legacy `graph/manual-atoms.json`, whatever its store version, is merged in and moved to `atoms.json` on the next index build.
 - `graph/verified-atoms.json`: independently verified Gate V/C symbols (created when verified).
 - `graph/knowledge-graph.json`: the existing graph enriched with atomic nodes and links.
 - `graph/memory-index.json`: the legacy compatibility index.

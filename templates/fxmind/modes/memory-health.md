@@ -60,7 +60,7 @@ Grep repo for symbols mentioned in memory and frontmatter: `RegisterNetEvent`, `
 
 | Check | Drift |
 |-------|-------|
-| `_index.md` row | topic in index but no `memory/<topic>.md` |
+| `_index.md` row | topic in index but no `memory/<topic>.md` (ignore the generated **Learned facts** block: those topics live in `atoms.json`) |
 | `memory/*.md` file | file exists but missing from `_index.md` |
 | `.fxmind/reference.md` table | link to missing memory file |
 | `.fxmind/reference.md` | topic in memory folder but no row in `## Memórias por tópico` |
@@ -98,7 +98,7 @@ Only after verification — **never invent** replacements:
 1. **Prune** lines referencing missing paths/events (grep-confirmed dead refs).
 2. **Rewrite** to `.fxmind/templates/memory.md` — compact English, `lang: en-compact`, ~25–60 lines; refresh frontmatter arrays from surviving grep evidence.
 3. **Re-scan** repo for that topic (catalog hints + surviving valid paths) to refresh `Files`, `Recipe`, `Example`, `Pitfalls`.
-4. **Sync** `_index.md` and `.fxmind/reference.md` one-row links.
+4. **Sync** `_index.md` and `.fxmind/reference.md` one-row links. Leave the generated **Learned facts** block (between the `fxmind:learned-facts` markers) as it is: `fxmind graph` rewrites it from `atoms.json`.
 5. **Broken topics** mostly empty after prune → keep minimal stub + flag **re-learn**: `/fxmind learn <topic>` — do not guess new APIs.
 
 Update frontmatter `updated` on changed memories.
