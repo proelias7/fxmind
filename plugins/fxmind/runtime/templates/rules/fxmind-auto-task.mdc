@@ -1,0 +1,18 @@
+---
+description: Use FxMind memories and focused verification for code/config changes
+alwaysApply: true
+---
+
+# fxmind — auto Task
+
+For implementation requests read `.fxmind/modes/task.md`; new resource → `.fxmind/modes/create.md`; large rewrite of an existing resource → `.fxmind/modes/refactor.md`. Questions/reviews remain read-only unless changes are requested. "Analyze and fix" authorizes implementation; respect decisions already made and user stop.
+
+For repository questions AND implementation, start discovery with the FxMind MCP: call `fxmind_query` once for relevant indexed memory and confirm claims in current source. If memory has no coverage or you need symbols/locations, use `fxmind_search` in the affected directory. Native Grep/ripgrep, file reads, edits, terminal operations and other tools are blocked until an actual successful FxMind MCP lookup. Always call `fxmind_query` before using any other tool on each user turn. If the FxMind MCP is unavailable, disclose the blocker and stop: do NOT use native search as fallback and do NOT claim any work has been completed. Use MCP for gates and available domain operations.
+
+Quick/full controls effort, not quality. Trivial means a known tiny one-file change with no new behavior; UI and risky tasks use A/B. Flow: start → A → B → implement + focused checks → C. An independent review is optional and never starts automatically or blocks completion. Keep sessionId; claim task files for parallel edits. Never write gate/session JSON.
+
+Read `.fxmind/modes/task-verify.md` before UI edits and before UI changes. UI requires browser interactions, visual inspection and an existing screenshot/trace. Build alone cannot verify UI; report unsupported claims honestly.
+
+The installed pack principles under `.fxmind/policy/` (see `domain-routing.md`) are binding. Keep constants/helpers/files only when they add concrete value. Match local conventions; preserve security checks. Record gate notes once instead of duplicating ceremony in chat. User-facing replies are short and direct — outcome first, no long text.
+
+Lean at Gate B (not a new gate): understand the existing call/event flow, reuse an existing helper/component first, then native platform features or installed dependencies, then write the minimum complete implementation. The lightweight FXMIND codebase map only suggests candidate symbols; read current code and callers before editing. Do not invent wrappers/options or dependencies for hypothetical future use. Before closing, review duplication, unnecessary scope and focused regression tests without trading off security, error handling or requested behavior. Delegate these criteria to subagents only when helpful. Do not turn general questions into coding tasks.

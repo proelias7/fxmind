@@ -13,9 +13,15 @@ This repository packages the existing FXMIND skill and MCP for the portable [Age
 
 ## Installation (marketplace)
 
-This repository is also a plugin marketplace. `plugins/fxmind/` is the bundle it serves: the skills, the Claude Code mod and, for Claude Code, the fxmind MCP (`.mcp.json` + `scripts/plugin-mcp.js`). Its skills and launcher must stay identical to `skills/` and `scripts/plugin-mcp.js` (checked by `scripts/plugin.test.js`).
+This repository is also a plugin marketplace. `plugins/fxmind/` is the bundle it serves, and for Claude Code it is **the only install needed**: skills, the Claude Code mod, the fxmind MCP server, the `fxmind` CLI and the project hooks. No `npm install -g`, no `fxmind` entry in a project's `.mcp.json`, no hook in `settings.json`.
 
-The bundled MCP never duplicates the project-level server: on a local machine (terminal, desktop app, Remote Control) it stands down and lists no tools when the project's `.mcp.json` already registers `fxmind`. Cloud sessions don't load a repository's `.mcp.json`, so there the plugin's server is the one that runs. Set `FXMIND_PLUGIN_MCP=1` to force the plugin's server.
+- `runtime/` — a copy of the fxmind runtime (`scripts/`, `templates/`, `packs/`, `skills/`, `web/`), made by `npm run build:plugin` and checked by `scripts/plugin.test.js`. Rebuild it after any runtime change and before each release.
+- `scripts/runtime.js` — on first use copies `runtime/` to `~/.fxmind/plugin-data/runtime/<version>-<hash>` (or `FXMIND_PLUGIN_DATA`) and runs `npm ci` there (needs `registry.npmjs.org`, a few seconds). Later sessions start at once.
+- `.mcp.json` + `scripts/plugin-mcp.js` — the MCP server, from that runtime.
+- `claude-hooks.json` (named in `.claude-plugin/plugin.json`) + `scripts/plugin-hook.js` — `SessionStart` prepares the runtime; `UserPromptSubmit` preloads memory; `PreToolUse`/`PostToolUse` on edits run the task gates and memory drift.
+- `bin/fxmind` — the CLI on the Bash tool's PATH (`fxmind --project --agent claude -y`, `fxmind context`, `fxmind graph`...). Run from the plugin, the installer writes no Claude MCP entry and no Claude hooks into the project.
+
+Nothing runs twice during a migration: the plugin's MCP stands down (lists no tools) while the project's `.mcp.json` registers `fxmind` on a local machine, and its hooks stand down while the project or `~/.claude/settings.json` still has fxmind's hooks. To move a machine to the plugin only: remove `fxmind` from the project's `.mcp.json`, remove fxmind's hooks from `settings.json`, then `npm rm -g fxmind`. `FXMIND_PLUGIN_MCP=1` / `FXMIND_PLUGIN_HOOKS=1` force the plugin's server / hooks.
 
 - Claude Code: `/plugin install fxmind --marketplace proelias7/fxmind`
 - Codex: `codex plugin marketplace add proelias7/fxmind`, then `codex plugin add fxmind@fxmind`
@@ -26,15 +32,8 @@ Then ask the agent to "set up fxmind in this project": the `fxmind-setup` skill 
 
 Threads of a Claude Project and other cloud sessions load the plugins on your claude.ai account, but not a repository's `.mcp.json` or hooks, nor anything installed only on your computer. To give them fxmind:
 
-1. **Plugin on your account:** at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), choose **Add**, add the marketplace `proelias7/fxmind` and install `fxmind`. Cloud threads load its skills and MCP.
-2. **Runtime in the cloud environment:** in **Project settings > Environment**, add this to the environment's setup script:
-
-   ```sh
-   curl -fsSL https://raw.githubusercontent.com/proelias7/fxmind/main/scripts/cloud-setup.sh | bash
-   ```
-
-   It installs the fxmind runtime globally (`npm install -g github:proelias7/fxmind`). `FXMIND_REF=<tag>` pins a version; it must match the plugin version on your account.
-3. **Initialized repository:** the repository must have `.fxmind/` committed (run `/fxmind init` once on any machine). Cloud containers are thrown away, so memory saved in a thread persists only when it is committed and pushed.
+1. **Plugin on your account:** at [claude.ai/customize/plugins](https://claude.ai/customize/plugins), choose **Add**, add the marketplace `proelias7/fxmind` and install `fxmind`. Cloud threads load its skills, MCP, hooks and CLI; the runtime installs itself in the container on the first session (the environment must allow `registry.npmjs.org`, as the default one does). No setup script is needed (`scripts/cloud-setup.sh` is kept only for older plugin versions).
+2. **Initialized repository:** the repository must have `.fxmind/` committed (run `/fxmind init` once on any machine). Cloud containers are thrown away, so memory saved in a thread persists only when it is committed and pushed.
 
 A thread that runs on your computer through Remote Control uses that machine's own Claude Code setup instead: install fxmind there as usual and approve the project's `fxmind` MCP once in that folder.
 
@@ -70,7 +69,7 @@ Portable plugin managers launch stdio servers from the plugin directory, which m
 
 ### Runtime and hooks
 
-A plugin installed from a bare Git checkout does not include `node_modules`. The launcher uses dependencies from `npm ci` in the checkout or a global FXMIND runtime, and reports missing dependencies without downloading anything during the MCP handshake.
+The portable/Cursor launcher at the repository root (`scripts/plugin-mcp.js`) uses dependencies from `npm ci` in the checkout or a global FXMIND runtime. The Claude Code bundle (`plugins/fxmind`) installs its own, once, into its data folder.
 
 Cursor hooks and gates remain project-scoped through `fxmind` CLI. Global hooks could activate task gates for unrelated questions; they are intentionally not bundled by this portable plugin.
 

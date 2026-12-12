@@ -1,0 +1,4 @@
+#!/bin/sh
+# fxmind CLI from the plugin (no global install). Claude Code puts this folder on the Bash tool's PATH.
+DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+exec node "$DIR/../scripts/fxmind-cli.js" "$@"

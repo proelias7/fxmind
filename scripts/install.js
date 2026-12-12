@@ -92,7 +92,8 @@ function generatePanelBuild(reason) {
 /** The global install: the CLI (already refreshed by the self-update) and the user-scoped plugins. No project files. */
 function installGlobalOnly(options) {
   const agents = options.agents && options.agents.length ? options.agents : [...DEFAULT_AGENTS];
-  const skipPlugins = options.noPlugin || process.env.NODE_TEST_CONTEXT || process.env.FXMIND_SKIP_PLUGIN === "1";
+  const skipPlugins = options.noPlugin || process.env.NODE_TEST_CONTEXT || process.env.FXMIND_SKIP_PLUGIN === "1" ||
+    process.env.FXMIND_PLUGIN_RUNTIME === "1";
   console.log(`\nfxmind ${getPackageVersion()} (global)`);
   console.log(`No .fxmind in ${options.target}: this folder was left untouched.`);
   for (const id of agents) {
@@ -384,7 +385,8 @@ async function main() {
     // --no-plugin). Its panel offers this install in repositories that have no .fxmind yet.
     let claudeMod = null;
     if (agents.some((agent) => agent.id === "claude") && !options.noPlugin &&
-        !process.env.NODE_TEST_CONTEXT && process.env.FXMIND_SKIP_PLUGIN !== "1") {
+        !process.env.NODE_TEST_CONTEXT && process.env.FXMIND_SKIP_PLUGIN !== "1" &&
+        process.env.FXMIND_PLUGIN_RUNTIME !== "1") {
       claudeMod = require("./plugin-cli").ensureClaudeMod();
     }
     let integrationsChanged = false;

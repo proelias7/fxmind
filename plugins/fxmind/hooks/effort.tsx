@@ -3182,8 +3182,10 @@ async function runClaude($: EngineInterface, args: string[], opts: Parameters<En
  * Where the fxmind CLI may be: on PATH, then npm's global folder run through node. On Windows npm's global bin
  * (%APPDATA%/npm) is often missing from PATH, so `fxmind` and `fxmind.cmd` do not start there.
  */
-export function fxmindCandidates(appData: string | undefined, home: string | undefined): string[][] {
-  const out = [['fxmind'], ['fxmind.cmd']]
+export function fxmindCandidates(appData: string | undefined, home: string | undefined, pluginRoot?: string): string[][] {
+  // The CLI this plugin carries first: no global install needed (see scripts/fxmind-cli.js).
+  const out = pluginRoot ? [['node', `${pluginRoot.replace(/[\\/]+$/, '')}/scripts/fxmind-cli.js`]] : []
+  out.push(['fxmind'], ['fxmind.cmd'])
   const win = (appData ?? home ?? '').match(/^[A-Za-z]:/)
   if (appData) out.push(['node', `${appData.replace(/[\\/]+$/, '')}\\npm\\node_modules\\fxmind\\scripts\\install.js`])
   if (home && !win) {
@@ -3197,7 +3199,7 @@ let askAppData: EnvAsk
 async function runFxmind($: EngineInterface, args: string[], opts: Parameters<EngineInterface['process']['run']>[1]) {
   let last: unknown
   const appData = (askAppData = askAppData ?? $.env.get('APPDATA'))
-  for (const argv of fxmindCandidates((await appData) || undefined, await homeDir($))) {
+  for (const argv of fxmindCandidates((await appData) || undefined, await homeDir($), $.plugin.root)) {
     try {
       return await $.process.run([...argv, ...args], opts)
     } catch (error) {

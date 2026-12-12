@@ -2,15 +2,17 @@
 "use strict";
 
 /**
- * Local Agent Plugin entry point. Keep the MCP runtime scoped to an explicitly
- * selected project; plugin managers launch stdio servers from the plugin root.
+ * Claude Code plugin MCP entry point. Runs the fxmind MCP server the plugin carries
+ * in ./runtime (made ready by ./runtime.js: no global install), scoped to an
+ * explicitly selected project; plugin managers launch stdio servers from the plugin root.
  */
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const PLUGIN_ROOT = path.resolve(__dirname, "..");
-const REQUIRED_MODULES = ["mysql2", "sharp", "@aws-sdk/client-s3", "dotenv"];
+const runtime = require("./runtime");
+
+const PLUGIN_ROOT = runtime.PLUGIN_ROOT;
 
 function isInitialized(dir) {
   return fs.existsSync(path.join(dir, ".fxmind", "packs.json"));
@@ -40,70 +42,8 @@ function projectRoot(env = process.env, cwd = process.cwd()) {
   return root;
 }
 
-function hasRuntimeDependencies(serverPath) {
-  if (!fs.existsSync(serverPath)) return false;
-  return REQUIRED_MODULES.every((name) => {
-    try {
-      require.resolve(name, { paths: [path.dirname(serverPath)] });
-      return true;
-    } catch {
-      return false;
-    }
-  });
-}
-
-function runtimeCandidates(env = process.env) {
-  const candidates = [path.join(PLUGIN_ROOT, "scripts", "mcp-server.js")];
-  if (env.APPDATA) {
-    candidates.push(path.join(env.APPDATA, "npm", "node_modules", "fxmind", "scripts", "mcp-server.js"));
-  }
-  if (env.npm_config_prefix) {
-    candidates.push(path.join(env.npm_config_prefix, "node_modules", "fxmind", "scripts", "mcp-server.js"));
-    candidates.push(path.join(env.npm_config_prefix, "lib", "node_modules", "fxmind", "scripts", "mcp-server.js"));
-  }
-  // Global prefix of the node running this launcher (nvm, volta, system node, Windows installer).
-  const nodeDir = path.dirname(process.execPath);
-  candidates.push(path.join(nodeDir, "node_modules", "fxmind", "scripts", "mcp-server.js"));
-  candidates.push(path.join(nodeDir, "..", "lib", "node_modules", "fxmind", "scripts", "mcp-server.js"));
-  candidates.push("/usr/local/lib/node_modules/fxmind/scripts/mcp-server.js");
-  candidates.push("/opt/homebrew/lib/node_modules/fxmind/scripts/mcp-server.js");
-  try {
-    const pkg = require.resolve("fxmind/package.json");
-    candidates.push(path.join(path.dirname(pkg), "scripts", "mcp-server.js"));
-  } catch {
-    // Global installs normally do not participate in Node module resolution.
-  }
-  return [...new Set(candidates)];
-}
-
-function runtimeVersion(serverPath) {
-  try {
-    const pkg = path.join(path.dirname(serverPath), "..", "package.json");
-    return JSON.parse(fs.readFileSync(pkg, "utf8")).version || null;
-  } catch {
-    return null;
-  }
-}
-
 function expectedRuntimeVersion() {
-  for (const pkg of ["package.json", "plugin.json"]) {
-    try {
-      const version = JSON.parse(fs.readFileSync(path.join(PLUGIN_ROOT, pkg), "utf8")).version;
-      if (version) return version;
-    } catch {
-      // Packaged plugins may contain only plugin.json.
-    }
-  }
-  return null;
-}
-
-function selectRuntime(env = process.env) {
-  const expected = expectedRuntimeVersion();
-  // Never silently substitute a different global version: it changes the
-  // MCP tool catalog and makes hosts disagree on the number of tools.
-  return runtimeCandidates(env).find((candidate) =>
-    hasRuntimeDependencies(candidate) &&
-    (!expected || runtimeVersion(candidate) === expected)) || null;
+  return runtime.bundledVersion() || null;
 }
 
 /**
@@ -164,17 +104,16 @@ function main() {
       serveEmpty();
       return;
     }
-    const runtime = selectRuntime(process.env);
-    if (!runtime) {
+    const dir = runtime.ensureRuntime({ env: process.env });
+    if (!dir) {
       throw new Error(
-        "FXMIND MCP runtime missing, dependencies absent, or version does not match plugin (" +
-        (expectedRuntimeVersion() || "unknown") + "). " +
-        "Run npm ci in this checkout, or update both the plugin and global FXMIND to the same version.",
+        "fxmind " + (expectedRuntimeVersion() || "") + " runtime could not be prepared (npm install failed?). " +
+        "Check network access to registry.npmjs.org and restart the session.",
       );
     }
-    const child = spawn(process.execPath, [runtime], {
+    const child = spawn(process.execPath, [path.join(dir, "scripts", "mcp-server.js")], {
       cwd: target,
-      env: { ...process.env, FXMIND_TARGET: target },
+      env: { ...runtime.runtimeEnv(dir, process.env), FXMIND_TARGET: target },
       stdio: "inherit",
       windowsHide: true,
     });
@@ -198,7 +137,4 @@ module.exports = {
   projectRoot,
   shouldStandDown,
   serveEmpty,
-  hasRuntimeDependencies,
-  runtimeCandidates,
-  selectRuntime,
 };
