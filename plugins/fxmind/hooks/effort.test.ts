@@ -2443,6 +2443,10 @@ describe('settings panel', () => {
     expect(fxmindCandidates(undefined, '/home/x').some(c => c[1] === '/home/x/.npm-global/lib/node_modules/fxmind/scripts/install.js')).toBe(true)
   })
 
+  test('the plugin\'s own CLI comes before any global install', () => {
+    expect(fxmindCandidates(undefined, '/home/x', '/p/fxmind/')[0]).toEqual(['node', '/p/fxmind/scripts/fxmind-cli.js'])
+  })
+
   test('pills fit the translated word: "Compactar" gets a wider pill than "Compact"', () => {
     expect(pillCells('Compactar', 5)).toBeGreaterThan(pillCells('Compact', 5) - 1)
     expect(pillCells('Compactar', 5)).toBe(14)

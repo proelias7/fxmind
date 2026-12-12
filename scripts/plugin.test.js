@@ -41,7 +41,7 @@ test("packed skill stays identical to FXMIND source template", () => {
   assert.match(fs.readFileSync(path.join(ROOT, "skills", "fxmind-setup", "SKILL.md"), "utf8"), /FXMIND_TARGET/);
 });
 
-test("marketplace plugin bundle is skills-only and in sync", () => {
+test("marketplace plugin bundle carries the whole runtime and is in sync", () => {
   const pkg = json("package.json");
   const bundle = "plugins/fxmind";
   assert.equal(json(".claude-plugin/marketplace.json").plugins[0].source, "./" + bundle);
@@ -52,10 +52,19 @@ test("marketplace plugin bundle is skills-only and in sync", () => {
     const rel = path.join("skills", skill, "SKILL.md");
     assert.equal(fs.readFileSync(path.join(ROOT, bundle, rel), "utf8"), fs.readFileSync(path.join(ROOT, rel), "utf8"), rel);
   }
-  // Claude Code only: the bundle ships the MCP launcher so cloud threads get the tools.
+  // One install: MCP server, CLI and hooks all come from the plugin (no npm i -g, no project .mcp.json entry).
   assert.deepEqual(json(bundle + "/.mcp.json").mcpServers.fxmind.args, ["${CLAUDE_PLUGIN_ROOT}/scripts/plugin-mcp.js"]);
-  assert.equal(fs.readFileSync(path.join(ROOT, bundle, "scripts", "plugin-mcp.js"), "utf8"),
-    fs.readFileSync(path.join(ROOT, "scripts", "plugin-mcp.js"), "utf8"), "bundled launcher out of sync");
+  const d = require("./build-plugin-runtime").diff();
+  assert.deepEqual([...d.missing, ...d.stale, ...d.extra], [], "plugins/fxmind/runtime out of date: npm run build:plugin");
+  assert.equal(json(bundle + "/runtime/package.json").version, pkg.version);
+  const manifest = json(bundle + "/.claude-plugin/plugin.json");
+  const hooks = json(bundle + "/" + manifest.hooks.replace(/^\.\//, "")).hooks;
+  for (const [event, arg] of [["SessionStart", "setup"], ["UserPromptSubmit", "prompt"], ["PreToolUse", "pre"], ["PostToolUse", "post"]]) {
+    assert.match(hooks[event][0].hooks[0].command, new RegExp("plugin-hook\\.js\" " + arg + "$"), event);
+  }
+  for (const bin of ["bin/fxmind", "bin/fxmind.cmd"]) {
+    assert.match(fs.readFileSync(path.join(ROOT, bundle, bin), "utf8"), /scripts[\\/]fxmind-cli\.js/, bin);
+  }
   for (const mcp of ["mcp.json", ".cursor-plugin"]) {
     assert.equal(fs.existsSync(path.join(ROOT, bundle, mcp)), false, mcp + " would register a second MCP");
   }

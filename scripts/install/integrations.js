@@ -126,8 +126,10 @@ function installProjectHooks(targetRoot) {
 
 function installProjectMcp(targetRoot, agents) {
   try {
-    const agentIds = agents.map((agent) => agent.id);
-    const result = installMcp(targetRoot, { agentIds });
+    // From the plugin: Claude Code gets fxmind's MCP from the plugin, never from the project's .mcp.json.
+    const agentIds = agents.map((agent) => agent.id).filter((id) => !(id === "claude" && fromClaudePlugin()));
+    if (!agentIds.length) return { changed: false };
+    const result = installMcp(targetRoot, { agentIds, prune: !fromClaudePlugin() });
     const changedItems = (result.installed || []).filter((item) => item.changed);
     if (!result.changed) {
       return { changed: false };
@@ -185,8 +187,14 @@ function installProjectFivem(targetRoot) {
   }
 }
 
+/** True when the CLI runs from the Claude Code plugin, which already serves the MCP and the hooks itself. */
+function fromClaudePlugin(env = process.env) {
+  return env.FXMIND_PLUGIN_RUNTIME === "1";
+}
+
 function shouldInstallClaudeHook(options, agents) {
   if (options.hooks === false) return false;
+  if (fromClaudePlugin()) return false;
   return agents.some((agent) => agent.id === "claude") && Boolean(options.command || options.hooks === true);
 }
 
@@ -233,6 +241,7 @@ module.exports = {
   shouldInstallMcp,
   shouldRefreshFivem,
   shouldInstallClaudeHook,
+  fromClaudePlugin,
   installProjectHooks,
   installProjectClaudeHook,
   installProjectMcp,

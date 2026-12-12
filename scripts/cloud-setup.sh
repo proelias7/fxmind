@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # fxmind setup for cloud sessions (Claude Code on the web / Claude Projects threads).
 #
+# NOT NEEDED with the plugin from 1.2.48 on: the plugin carries the runtime and installs its
+# dependencies itself. Kept only for older plugin versions.
+#
 # Paste into the cloud environment's "Setup script" (Project settings > Environment),
 # or call it from there:
 #   curl -fsSL https://raw.githubusercontent.com/proelias7/fxmind/main/scripts/cloud-setup.sh | bash
