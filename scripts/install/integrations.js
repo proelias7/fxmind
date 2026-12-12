@@ -216,8 +216,26 @@ function installProjectClaudeHook(targetRoot) {
   }
 }
 
+/** From the plugin: retire the old Claude registrations (global-package MCP in .mcp.json, settings hooks). */
+function retireLegacyClaudeSetup(targetRoot) {
+  try {
+    const changes = require("../lib/plugin-migration").retireLegacyClaude(targetRoot);
+    if (!changes.length) return { changed: false };
+    console.log("[Claude plugin] moved to the plugin");
+    for (const line of changes) console.log(`  ✓ ${line}`);
+    console.log("  The global npm package is no longer needed by Claude Code (npm rm -g fxmind, if no other agent uses it).");
+    return { changed: true };
+  } catch (error) {
+    console.log(`[Claude plugin] migration skipped: ${error.message}`);
+    return { changed: false };
+  }
+}
+
 function installProjectCursorIntegration(targetRoot, options, agents, packs = []) {
   let changed = false;
+  if (fromClaudePlugin()) {
+    changed = retireLegacyClaudeSetup(targetRoot).changed || changed;
+  }
   if (shouldInstallHooks(options, agents)) {
     changed = installProjectHooks(targetRoot).changed || changed;
   }
@@ -242,6 +260,7 @@ module.exports = {
   shouldRefreshFivem,
   shouldInstallClaudeHook,
   fromClaudePlugin,
+  retireLegacyClaudeSetup,
   installProjectHooks,
   installProjectClaudeHook,
   installProjectMcp,

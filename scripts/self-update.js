@@ -94,6 +94,10 @@ function maybeSelfUpdateAndReexec(argv, options = {}) {
   if (process.env.FXMIND_NO_SELF_UPDATE === "1") {
     return false;
   }
+  // Run from the Claude Code plugin: the plugin is the install, never touch the global npm package.
+  if (process.env.FXMIND_PLUGIN_RUNTIME === "1") {
+    return false;
+  }
   if (isLocalDevelopmentInstall()) {
     console.log(
       "[Self-update] skipped (local install — run npm install -g . or npm link to refresh global)",
