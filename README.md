@@ -7,7 +7,6 @@ Cursor · Claude Code · Codex · Gemini CLI · OpenCode · Copilot</p>
 
 <p align="center">
   <a href="https://proelias7.github.io/fxmind/">Website</a> ·
-  <a href="README.pt-BR.md">Português</a> ·
   <a href="docs/reference.md">Full reference</a>
 </p>
 
