@@ -50,7 +50,7 @@
 
 
   /* hero: the brain story, scrubbed by scroll */
-  .hero { position: relative; isolation: isolate; height: 620vh; }
+  .hero { position: relative; isolation: isolate; height: 150vh; }
   h1 { margin: 0; font-size: clamp(64px, 9vw, 120px); font-weight: 800; letter-spacing: -0.035em; line-height: 0.95; }
   .sub { margin: 16px 0 28px; max-width: 22em; font-size: clamp(19px, 2vw, 23px); color: var(--muted); letter-spacing: -0.01em; }
   .ctas { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -937,7 +937,7 @@
   const SEG = [0.02, 0.25, 0.45, 0.7, 1];  // hint, then 01 learn, 02 Jev, 03 memory, 04 query
   const clamp = (v) => Math.min(1, Math.max(0, v));
   function renderStory(raw) {
-    // 0-.62 brain story, .62-.74 brain becomes the chart, then the chart holds still until the hero ends
+    // 0-.62 brain story, .62-.74 brain becomes the chart, then the chart holds still
     const pc = clamp((raw - 0.62) / 0.12), p = clamp(raw / 0.62);
     brain.style.setProperty("--c", pc.toFixed(3));
     for (const [el, [s, e, os, oe], path] of anims) {
@@ -965,12 +965,35 @@
     ticking = false;
     const max = root.scrollHeight - innerHeight;
     root.style.setProperty("--page", max > 0 ? (scrollY / max).toFixed(4) : "0");
-    const r = story.getBoundingClientRect();
-    if (r.top < innerHeight && r.bottom > 0) renderStory(clamp(-r.top / (r.height - innerHeight)));
+    if (scrollY > 2) play();
   }
   const queue = () => { if (!ticking) { ticking = true; requestAnimationFrame(onScroll); } };
   addEventListener("scroll", queue, { passive: true });
   addEventListener("resize", queue);
+
+  // The story plays on its own once the user scrolls: scrolling is only the trigger.
+  // Seconds per phase: the four steps, brain to chart.
+  const PHASES = [[10, 0, 0.62], [1.5, 0.62, 0.74]];
+  let started = false;
+  function play() {
+    if (started) return;
+    started = true;
+    if (rm) return renderStory(0.74);
+    const t0 = performance.now();
+    const frame = (now) => {
+      let t = (now - t0) / 1000, raw = 0.74;
+      for (const [d, a, b] of PHASES) {
+        if (t < d) { raw = a + (b - a) * (t / d); break; }
+        t -= d;
+      }
+      renderStory(raw);
+      if (raw < 0.74) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
+  addEventListener("wheel", (e) => { if (e.deltaY > 0) play(); }, { passive: true });
+  addEventListener("touchmove", play, { passive: true });
+  addEventListener("keydown", (e) => { if (["ArrowDown", "PageDown", " ", "End"].includes(e.key)) play(); });
   renderStory(0); onScroll();
 
   fetch("https://api.github.com/repos/proelias7/fxmind")
