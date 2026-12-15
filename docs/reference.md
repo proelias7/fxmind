@@ -466,6 +466,7 @@ The global binary avoids `npx.cmd` → `cmd.exe` on Windows, which breaks MCP sp
 | `fxmind_gate_status` / `fxmind_record_gate` | Gates START/A/B/V/C (session only) |
 | `fxmind_independent_review` | Fresh read-only reviewer; stores a strict verdict tied to the current task files/fingerprint. Required before V for Lua, multi-file and normal fix/mechanic/create tasks. |
 | `fxmind_record_correction` / `fxmind_list_corrections` | Skill-improvement backlog |
+| fxpilot: `env_status` / `env_control` / `server_command` / `logs` / `game_*` / `nui_*` / `db_query` / `db_snapshot` / `db_restore` / `db_snapshots` | FiveM pack, Windows: [fxpilot](https://github.com/proelias7/fxpilot) runs database, FXServer and client and drives the game and NUIs without the user's input. Forwarded to a pinned `fxpilot mcp`; see [fxpilot](#fxpilot-fivem-runtime). Once configured it replaces the RCON and NUI-wire tools below; `db_query` is hidden when `fxmind_db_*` is on. |
 | `fxmind_fivem_status` / `fxmind_fivem_cmd` / `fxmind_fivem_console_tail` | Local FXServer RCON + log tail (dev). **Status probes reachability** — use cmd/tail only when `available: true`; otherwise ask user to run console commands manually. |
 | `fxmind_fivem_nui_wire` / `fxmind_fivem_nui_dump` / `fxmind_fivem_nui_unwire` | Agent TEMP-wires a NUI resource, dumps structured state, then **must unwire**. Better than screenshots. |
 
@@ -485,6 +486,16 @@ Skip with `--no-mcp`. Refresh with `fxmind --update -y` (copies only files that 
 When Cursor hooks are installed, `sessionStart` runs `.cursor/hooks/update-notifier.js` (at most one network check per 24h). If a newer fxmind version or project layout is available, the agent receives context to **tell you in chat** and ask (AskQuestion) whether to run `fxmind --update -y`. Memories are preserved; the agent runs the CLI only after you confirm.
 
 Opt out: set `"autoUpdateCheck": false` in `.fxmind/packs.json`, or `FXMIND_NO_UPDATE_CHECK=1`.
+
+### fxpilot (FiveM runtime)
+
+[fxpilot](https://github.com/proelias7/fxpilot) is part of the `fivem` pack on Windows. `fxmind fivem install` (MCP `fxmind_fivem_install`) sets it up next to RCON:
+
+- downloads the pinned release into `~/.fxmind/tools/fxpilot/<version>/` and checks the archive and exe SHA-256 (`FXPILOT_EXE` points at a local build instead);
+- writes `.fxmind/fxpilot/fxpilot.toml` from the project: server folder (the project or a parent with `artifacts/FXServer.exe`), the cfg (`dev/dev.cfg` when present, following its `exec` lines), the port, the FiveM client, and an installed MariaDB/MySQL (else fxpilot's portable MariaDB, `db.embedded = true`). An existing file is kept (`--force` rewrites it). Values it cannot find stay `<...>` and `fxmind_fivem_status` → `fxpilot.placeholders` lists them;
+- adds `set server_mode "development"` to `dev/dev.cfg` only (the bridge refuses to run without it); never edits `server.cfg`.
+
+`.fxmind/fxpilot/` (token, logs, DB snapshots, portable MariaDB) and `resources/[fxpilot]/` (the bridge resource) are gitignored. `fxmind --update -y` writes the config when missing; the binary is otherwise downloaded on the first fxpilot tool call. `fxmind fivem ui` opens fxpilot's window for the project. `fxmind fivem install --no-fxpilot` skips it. The pack's testing procedure is `.fxmind/policy/fxpilot-testing.md`.
 
 ### Local FiveM RCON (dev, no txAdmin)
 

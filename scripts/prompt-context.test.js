@@ -7,6 +7,7 @@ const path = require("path");
 
 const promptContext = require("./prompt-context");
 const mcp = require("./mcp-server");
+const fxpilot = require("./fxpilot");
 
 function writeProject(root) {
   const mem = path.join(root, ".fxmind", "memory");
@@ -210,13 +211,31 @@ describe("mcp tool groups", () => {
   });
 
   it("FXMIND_MCP_TOOLS overrides detection", () => {
-    assert.equal(mcp.listTools(root, { FXMIND_MCP_TOOLS: "all" }, "win32").length, mcp.TOOL_DEFS.length);
-    // Off Windows "all" still leaves out the desktop tools, which cannot run there.
-    assert.equal(mcp.listTools(root, { FXMIND_MCP_TOOLS: "all" }, "linux").length, mcp.TOOL_DEFS.length - 16);
+    // fxpilot's db_query gives way to fxmind_db_query when both groups are on.
+    assert.equal(mcp.listTools(root, { FXMIND_MCP_TOOLS: "all" }, "win32").length, mcp.TOOL_DEFS.length - 1);
+    // Off Windows "all" still leaves out the desktop and fxpilot tools, which cannot run there.
+    assert.equal(mcp.listTools(root, { FXMIND_MCP_TOOLS: "all" }, "linux").length, mcp.TOOL_DEFS.length - 16 - fxpilot.TOOL_DEFS.length);
     const core = names(mcp.listTools(root, { FXMIND_MCP_TOOLS: "core" }));
     assert.ok(!core.includes("fxmind_panel_wait"));
     assert.ok(core.includes("fxmind_record_gate"));
     assert.ok(core.includes("fxmind_independent_review"));
+  });
+
+  it("lists fxpilot with the fivem pack on Windows and lets it replace the RCON tools once configured", () => {
+    fs.writeFileSync(path.join(root, ".fxmind", "packs.json"), JSON.stringify({ packs: [{ id: "fivem" }] }));
+    assert.ok(!names(mcp.listTools(root, {}, "linux")).includes("game_run"));
+    let listed = names(mcp.listTools(root, {}, "win32"));
+    assert.ok(listed.includes("game_run"));
+    assert.ok(listed.includes("db_query"), "no fxmind DB connection: fxpilot's db_query stays");
+    assert.ok(listed.includes("fxmind_fivem_cmd"), "fxpilot not configured yet: RCON stays");
+    fs.mkdirSync(path.join(root, ".fxmind", "fxpilot"));
+    fs.writeFileSync(path.join(root, ".fxmind", "fxpilot", "fxpilot.toml"), "[server]\ndir = \"<PASTA_DO_SERVIDOR>\"\n");
+    assert.ok(names(mcp.listTools(root, {}, "win32")).includes("fxmind_fivem_cmd"), "placeholders left: RCON stays");
+    fs.writeFileSync(path.join(root, ".fxmind", "fxpilot", "fxpilot.toml"), "[server]\ndir = \"D:/srv\"\n");
+    listed = names(mcp.listTools(root, {}, "win32"));
+    for (const name of ["fxmind_fivem_cmd", "fxmind_fivem_console_tail", "fxmind_fivem_nui_dump"]) assert.ok(!listed.includes(name), name);
+    assert.ok(listed.includes("fxmind_fivem_status"));
+    assert.ok(listed.includes("fxmind_fivem_install"));
   });
 
   it("formats query results as Markdown and other results as compact JSON", () => {

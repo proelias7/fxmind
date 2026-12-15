@@ -27,13 +27,13 @@ Explicit user statement > `.fxmind/memory/*` + `reference.md` > pack skill docs 
 
 ## Verify by observation
 
-- Resource touched → `fxmind_fivem_status` first; when `available: true` → `fxmind_fivem_cmd` (`ensure`/`restart`) + `fxmind_fivem_console_tail` (no script errors). When MCP or FXServer unavailable → UNVERIFIABLE; ask user to run ensure manually.
-- NUI change → confirm UI path/build artifact exists or page renders when runnable.
+- Resource touched → fxpilot (`.fxmind/policy/fxpilot-testing.md`): `server_command` `ensure <resource>` + `logs` with no new errors, then the Done flow with `game_run`. Without fxpilot: `fxmind_fivem_status`; when `available: true` → `fxmind_fivem_cmd` (`ensure`/`restart`) + `fxmind_fivem_console_tail`. When neither runs → UNVERIFIABLE; ask user to run ensure manually.
+- NUI change → `nui_snapshot` / `nui_screenshot` in game when fxpilot runs; otherwise confirm UI path/build artifact exists or page renders when runnable.
 - Cannot verify → UNVERIFIABLE, never "should work".
 
 ## Fraud table (Judge hunts these)
 
-- Fake "ensure clean" without console_tail output
+- Fake "ensure clean" without `logs` / console_tail output
 - `TriggerClientEvent("manager:*", -1, ...)` or equivalent broadcast of privileged events
 - Weakened permission/job checks to "make it work"
 - Client-trusted money/inventory mutations

@@ -13,6 +13,8 @@
  *   fxmind_storage_status / fxmind_storage_upload_image / fxmind_image_resize
  *   fxmind_panel_wait / fxmind_panel_pending / fxmind_panel_reply / fxmind_panel_fail
  *   fxmind_subagent_run
+ *   fxpilot (Windows, fivem pack, scripts/fxpilot.js): game_* / nui_* / env_* / db_* / logs /
+ *   server_command, forwarded to a pinned `fxpilot mcp` child
  *   Desktop agent (Windows, scripts/desktop-agent.js): view_screen / click_screen / type_text
  *   scroll_screen / drag_screen / hotkey / press_key / hover_screen / double_click_screen
  *   window_info / activate_window / desktop_observe / desktop_act
@@ -38,6 +40,7 @@ const { routeTool } = require("./lib/tool-router");
 const { formatQueryResult } = require("./lib/memory-retrieval");
 const independentReview = require("./lib/independent-review");
 const desktopAgent = require("./desktop-agent");
+const fxpilot = require("./fxpilot");
 const mcpSkills = require("./lib/mcp-skills");
 const elicitation = require("./lib/mcp-elicitation");
 
@@ -448,7 +451,7 @@ const TOOL_DEFS = [
   {
     name: "fxmind_fivem_install",
     description:
-      "Dev-only: configure local FiveM RCON + Cursor fivem-start task. Writes rcon_password only to dev/dev.cfg and .fxmind/state/rcon.json (never server.cfg). Run once per project before fxmind_fivem_cmd. After adding password, user must restart FXServer.",
+      "Dev-only: set up local FiveM for agents. Writes rcon_password and server_mode \"development\" only to dev/dev.cfg (never server.cfg), the fivem-start task, and fxpilot on Windows (downloads the pinned release, writes .fxmind/fxpilot/fxpilot.toml from the project). Reports values it could not detect (placeholders): ask the user, never guess. After adding the password, the user must restart FXServer.",
     inputSchema: {
       type: "object",
       properties: {
@@ -460,13 +463,17 @@ const TOOL_DEFS = [
           type: "string",
           description: "Optional local rcon_password (default fxmind-local-dev). Dev only.",
         },
+        fxpilot: {
+          type: "boolean",
+          description: "Set up fxpilot too (default true, Windows only). force also rewrites .fxmind/fxpilot/fxpilot.toml.",
+        },
       },
     },
   },
   {
     name: "fxmind_fivem_status",
     description:
-      "Check local FiveM RCON install marker and probe FXServer (UDP status). available:true only when fxmind fivem install was run AND the console responds. Call BEFORE fxmind_fivem_cmd or fxmind_fivem_console_tail. installed:false → fxmind_fivem_install once. configured but serverReachable:false → ask user to start fivem-start; do not call cmd/tail.",
+      "Local FiveM status: fxpilot (fxpilot.configured, placeholders, next) and the RCON fallback (available). With fxpilot.configured use fxpilot's env_status / env_control / server_command / game_run / logs. Otherwise RCON: available:true only when fxmind fivem install was run AND the console responds; installed:false → fxmind_fivem_install once; serverReachable:false → ask the user to start fivem-start.",
     inputSchema: { type: "object", properties: {} },
   },
   {
@@ -827,6 +834,8 @@ const TOOL_DEFS = [
   },
   // Desktop agent: listed on Windows only (tool group "desktop").
   ...desktopAgent.TOOL_DEFS,
+  // fxpilot: Windows with the fivem pack (tool group "fxpilot"); calls go to `fxpilot mcp`.
+  ...fxpilot.TOOL_DEFS,
 ];
 
 let activeHostThreadId = null;
@@ -906,6 +915,9 @@ async function dispatchTool(name, args, ctx = {}) {
   const dbOptions = { root, environment: args.environment, readOnly: isReadonly() };
   if (desktopAgent.TOOL_NAMES.has(name)) {
     return desktopAgent.dispatch(name, args);
+  }
+  if (fxpilot.TOOL_NAMES.has(name)) {
+    return fxpilot.call(root, name, args);
   }
   switch (name) {
     case "fxmind_route_tool":
@@ -1056,14 +1068,17 @@ async function dispatchTool(name, args, ctx = {}) {
         }),
       };
 
-    case "fxmind_fivem_install":
-      return fivemRcon.installFivemDev({
+    case "fxmind_fivem_install": {
+      const rcon = fivemRcon.installFivemDev({
         force: Boolean(args.force),
         password: args.password || undefined,
       });
+      if (args.fxpilot === false) return rcon;
+      return { ...rcon, fxpilot: await fxpilot.setup(root, { force: Boolean(args.force) }) };
+    }
 
     case "fxmind_fivem_status":
-      return fivemRcon.statusProbe();
+      return { ...(await fivemRcon.statusProbe()), fxpilot: fxpilot.status(root) };
 
     case "fxmind_fivem_cmd":
       return tools.withFileLockAsync(root, "fivem-rcon", () =>
@@ -1240,7 +1255,7 @@ function formatToolResult(toolName, result) {
 /**
  * Optional tool groups. Core tools are always listed; groups that cannot work
  * in this project are hidden so their schemas do not cost context every turn.
- * FXMIND_MCP_TOOLS=all|fivem,db,panel,storage overrides the detection.
+ * FXMIND_MCP_TOOLS=all|fivem,fxpilot,db,panel,storage overrides the detection.
  */
 const TOOL_GROUPS = {
   storage: (name) => name === "fxmind_storage_upload_image",
@@ -1252,6 +1267,8 @@ const TOOL_GROUPS = {
     name.startsWith("fxmind_orchestrat"),
   // Windows-only: off Windows every call fails, so the schemas would only cost context.
   desktop: (name) => desktopAgent.TOOL_NAMES.has(name),
+  // fxpilot (fivem pack, Windows only).
+  fxpilot: (name) => fxpilot.TOOL_NAMES.has(name),
 };
 
 function toolGroupOf(name) {
@@ -1276,14 +1293,20 @@ function enabledToolGroups(root, env = process.env, platform = process.platform)
     const groups = wanted.has("all")
       ? new Set(Object.keys(TOOL_GROUPS))
       : new Set(Object.keys(TOOL_GROUPS).filter((group) => wanted.has(group)));
-    // Desktop tools never work off Windows, whatever the override says.
-    if (platform !== "win32") groups.delete("desktop");
+    // Desktop tools and fxpilot never work off Windows, whatever the override says.
+    if (platform !== "win32") {
+      groups.delete("desktop");
+      groups.delete("fxpilot");
+    }
     return groups;
   }
   const groups = new Set(["panel"]);
   if (platform === "win32") groups.add("desktop");
   if (storage.status(root, env).configured) groups.add("storage");
-  if (hasFivemPack(root)) groups.add("fivem");
+  if (hasFivemPack(root)) {
+    groups.add("fivem");
+    if (platform === "win32") groups.add("fxpilot");
+  }
   try {
     if (fxmindMysql.status({ root }).configured || fxmindMysql.status({ root, environment: "production" }).configured) groups.add("db");
   } catch {
@@ -1327,11 +1350,26 @@ const SAFE_MEMORY_TOOLS = new Set([
   "fxmind_route_tool", "fxmind_list_memories", "fxmind_query",
   "fxmind_search", "fxmind_read_file",
 ]);
+/**
+ * One tool per job: a configured fxpilot replaces fxmind's RCON and NUI-wire
+ * tools, and fxmind_db_* (with schema/explore) replaces fxpilot's db_query.
+ */
+function supersededTools(root, groups) {
+  const hidden = new Set();
+  if (groups.has("fxpilot") && groups.has("fivem") && fxpilot.isConfigured(root)) {
+    for (const name of fxpilot.REPLACED_TOOLS) hidden.add(name);
+  }
+  if (groups.has("fxpilot") && groups.has("db")) hidden.add("db_query");
+  return hidden;
+}
+
 function listTools(root = targetRoot(), env = process.env, platform = process.platform) {
   const groups = enabledToolGroups(root, env, platform);
   const readonly = isReadonly(env);
+  const hidden = supersededTools(root, groups);
   return TOOL_DEFS.filter((tool) => {
     if (readonly && !READONLY_TOOLS.has(tool.name)) return false;
+    if (hidden.has(tool.name)) return false;
     const group = toolGroupOf(tool.name);
     return !group || groups.has(group);
   }).map((tool) => SAFE_MEMORY_TOOLS.has(tool.name)

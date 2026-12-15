@@ -6,6 +6,7 @@ const path = require("path");
 
 const fivemRcon = require("../fivem-rcon");
 const fivemNuiDump = require("../fivem-nui-dump");
+const fxpilot = require("../fxpilot");
 const fxmindMysql = require("../fxmind-mysql");
 const { SHARED_DIR } = require("./config");
 const { installAuditsDir, migrateAuditReports } = require("./legacy");
@@ -258,10 +259,11 @@ async function runFivemCli(argv = []) {
 
   if (options.help || rest.length === 0) {
     console.log(`
-fxmind fivem — local FXServer RCON (dev; no txAdmin).
+fxmind fivem — local FiveM for agents (dev; no txAdmin): fxpilot + RCON fallback.
 
-  fxmind fivem install [--force] [--password <secret>]
+  fxmind fivem install [--force] [--password <secret>] [--no-fxpilot]
   fxmind fivem status
+  fxmind fivem ui
   fxmind fivem ensure <resource>
   fxmind fivem stop <resource>
   fxmind fivem restart <resource>
@@ -276,6 +278,8 @@ fxmind fivem — local FXServer RCON (dev; no txAdmin).
   --json   raw JSON output (default on errors)
 
   install     writes rcon_password to cfg + .vscode/fivem-start.ps1 + tasks.json (no nui-bridge; nui-wire adds it)
+              and, on Windows, sets fxpilot up: pinned release + .fxmind/fxpilot/fxpilot.toml
+  ui          opens the fxpilot window (processes, logs, docked game) for this project
   ensure      UDP RCON reload
   tail        last lines of .fxmind/state/fivem-console.log (terminal mirror)
   nui-wire    TEMP patch resource for agent NUI vision (MCP: fxmind_fivem_nui_wire)
@@ -293,8 +297,11 @@ Env: FXMIND_RCON_HOST (127.0.0.1) FXMIND_RCON_PORT (30120)
     if (sub === "install") {
       let password;
       let force = false;
+      let withFxpilot = true;
       for (let i = 1; i < rest.length; i += 1) {
-        if (rest[i] === "--force" || rest[i] === "-f") {
+        if (rest[i] === "--no-fxpilot") {
+          withFxpilot = false;
+        } else if (rest[i] === "--force" || rest[i] === "-f") {
           force = true;
         } else if (rest[i] === "--password" || rest[i] === "-p") {
           password = rest[i + 1];
@@ -302,6 +309,7 @@ Env: FXMIND_RCON_HOST (127.0.0.1) FXMIND_RCON_PORT (30120)
         }
       }
       const result = fivemRcon.installFivemDev({ force, password });
+      if (withFxpilot) result.fxpilot = await fxpilot.setup(result.root, { force });
       if (options.json) {
         console.log(JSON.stringify(result, null, 2));
       } else {
@@ -316,12 +324,27 @@ Env: FXMIND_RCON_HOST (127.0.0.1) FXMIND_RCON_PORT (30120)
         if (result.note) {
           console.log(`  ${fivemAnsi("33", result.note)}`);
         }
+        const pilot = result.fxpilot;
+        if (pilot && !pilot.skipped) {
+          console.log(`${fivemAnsi(pilot.ok ? "32" : "31", pilot.ok ? "✓" : "✗")} ${fivemAnsi("1", `fxpilot ${pilot.version}`)}`);
+          console.log(`  ${fivemAnsi("2", `config: ${pilot.path} · ${pilot.action}`)}`);
+          if (pilot.binary) console.log(`  ${fivemAnsi("2", `binary: ${pilot.binary}`)}`);
+          if (pilot.error) console.log(`  ${fivemAnsi("31", pilot.error)}`);
+          for (const w of pilot.warnings || []) console.log(`  ${fivemAnsi("33", `⚠ ${w}`)}`);
+        }
       }
-      return result.ok ? 0 : 1;
+      return result.ok && (!result.fxpilot || result.fxpilot.ok) ? 0 : 1;
     }
     if (sub === "status") {
-      console.log(JSON.stringify(fivemRcon.status(), null, 2));
+      const root = path.resolve(process.env.FXMIND_TARGET || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+      console.log(JSON.stringify({ ...fivemRcon.status(), fxpilot: fxpilot.status(root) }, null, 2));
       return 0;
+    }
+    if (sub === "ui") {
+      const root = path.resolve(process.env.FXMIND_TARGET || process.env.CLAUDE_PROJECT_DIR || process.cwd());
+      const result = await fxpilot.openUi(root);
+      console.log(result.ok ? `fxpilot window opened (${result.config})` : fivemAnsi("31", result.error));
+      return result.ok ? 0 : 1;
     }
     if (sub === "tail") {
       let lines = 80;

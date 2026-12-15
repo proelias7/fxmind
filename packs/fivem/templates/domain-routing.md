@@ -4,7 +4,7 @@
 - Framework calls: the matching vRP, QBCore, Qbox or ESX skill.
 - NUI/React: `fivem-react-nui/SKILL.md`; a **new** interface starts from the boilerplate in `.fxmind/policy/nui-boilerplate.md` (`create.mjs`), never from scratch.
 
-FiveM dev tools: status before ensure/restart/tail; use tools yourself when available. Missing runtime blocks runtime verification. NUI wire/dump must be unwired before final validation; CEF visuals require in-game evidence. Respect real DB mutation boundaries and never invent approval.
+FiveM dev tools: fxpilot is the pack's runtime (`.fxmind/policy/fxpilot-testing.md`): `env_status` / `env_control`, `server_command`, `logs`, `game_run`, `nui_*`, `db_snapshot`/`db_restore`. `fxmind_fivem_status` first when unsure; it says whether fxpilot is configured. Without fxpilot, RCON: status before ensure/restart/tail, and NUI wire/dump must be unwired before final validation. Use the tools yourself when available. Missing runtime blocks runtime verification. CEF visuals require in-game evidence. Respect real DB mutation boundaries and never invent approval.
 
 ## Unit of work and stack detection (FiveM)
 
@@ -27,4 +27,4 @@ Framework (`fxmanifest.lua` deps, `resources/[System]/`), core config (items, gr
 
 ## Runtime verification (FiveM)
 
-Resource touched → `fxmind_fivem_status` first; when available → ensure/restart + `fxmind_fivem_console_tail` (no script errors), then the Done flows in-game. Unavailable → UNVERIFIABLE; ask the user to run ensure.
+Resource touched → with fxpilot: `env_status`, `server_command` `ensure <resource>` + `logs` (no script errors), then the Done flow in one `game_run` (snapshot the DB first when it writes data). Without fxpilot: `fxmind_fivem_status`; when available → ensure/restart + `fxmind_fivem_console_tail`, then the Done flows in-game. Neither → UNVERIFIABLE; ask the user to run ensure.

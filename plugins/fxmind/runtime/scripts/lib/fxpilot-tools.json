@@ -1,0 +1,724 @@
+[
+ {
+  "name": "db_query",
+  "description": "Executa SQL no banco do servidor local e devolve as linhas (até 500) ou as linhas afetadas. Aceita escrita: use db_snapshot antes de mudanças que queira desfazer.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "sql": {
+     "description": "SQL a executar no banco do servidor local.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "sql"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "db_restore",
+  "description": "Restaura um snapshot por cima do banco atual. Sobrescreve os dados atuais das tabelas do snapshot. Pare o servidor antes se ele mantiver dados em memória.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "name": {
+     "description": "Nome do snapshot (letras, números, _ e -).",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "db_snapshot",
+  "description": "Salva o banco inteiro num snapshot nomeado (mysqldump), para restaurar depois de um teste.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "name": {
+     "description": "Nome do snapshot (letras, números, _ e -).",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "db_snapshots",
+  "description": "Lista os snapshots de banco salvos.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "env_control",
+  "description": "Inicia, para ou reinicia banco, FXServer, client FiveM ou tudo (target: db | server | client | all; action: start | stop | restart). Reiniciar o servidor derruba o client: chame game_connect depois. Pode levar minutos.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "action": {
+     "description": "\"start\", \"stop\" ou \"restart\".",
+     "type": "string"
+    },
+    "target": {
+     "description": "\"db\", \"server\", \"client\" ou \"all\".",
+     "type": "string"
+    }
+   },
+   "required": [
+    "target",
+    "action"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "env_status",
+  "description": "Estado do ambiente local: banco, FXServer e client FiveM. Para cada um diz se está rodando e se foi o fxpilot que iniciou (owned). Só o servidor iniciado pelo fxpilot tem log completo.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "game_connect",
+  "description": "Leva o client FiveM para dentro do servidor local (abre o FiveM se estiver fechado) e espera o game responder; pode levar minutos. Use quando o client estiver na tela inicial ou após o servidor reiniciar.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "game_lua",
+  "description": "Executa Lua no client ou no servidor do FiveM e devolve o valor. Use para natives, exports, eventos e leitura de estado. Devolve { ok, result } ou { ok: false, error }.",
+  "inputSchema": {
+   "$defs": {
+    "Side": {
+     "enum": [
+      "client",
+      "server"
+     ],
+     "type": "string"
+    }
+   },
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "code": {
+     "description": "Expressão Lua (\"GetEntityCoords(PlayerPedId())\") ou bloco com `return`. Pode usar Wait().",
+     "type": "string"
+    },
+    "side": {
+     "$ref": "#/$defs/Side",
+     "description": "\"client\" (padrão) ou \"server\"."
+    }
+   },
+   "required": [
+    "code"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "game_run",
+  "description": "Executa vários passos no game numa única chamada e para no primeiro que falhar. Passos: lua, command, controls, go_to, wait_until, sleep, nui_click, nui_wait, nui_type, nui_key, nui_eval. Devolve o resultado de cada passo, o estado final do player e os erros novos dos logs (server, client, nui). Prefira esta tool a várias chamadas soltas.",
+  "inputSchema": {
+   "$defs": {
+    "Control": {
+     "properties": {
+      "id": {
+       "description": "Id do controle do GTA. 30 = andar esquerda/direita, 31 = andar frente/trás (-1.0 = frente),\n1/2 = câmera horizontal/vertical, 22 = pular, 21 = correr, 23 = entrar no veículo, 24 = atacar.",
+       "format": "uint32",
+       "minimum": 0,
+       "type": "integer"
+      },
+      "value": {
+       "description": "Valor de -1.0 a 1.0.",
+       "format": "double",
+       "type": "number"
+      }
+     },
+     "required": [
+      "id",
+      "value"
+     ],
+     "type": "object"
+    },
+    "Side": {
+     "enum": [
+      "client",
+      "server"
+     ],
+     "type": "string"
+    },
+    "Step": {
+     "description": "Um passo de `game_run`. O campo `do` escolhe o tipo.",
+     "oneOf": [
+      {
+       "description": "Executa Lua (expressão ou bloco com `return`). Falha se o Lua der erro.",
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "do": {
+         "const": "lua",
+         "type": "string"
+        },
+        "side": {
+         "$ref": "#/$defs/Side"
+        }
+       },
+       "required": [
+        "do",
+        "code"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Executa um comando como se digitado no F8/chat (ExecuteCommand). Serve para comandos de client, de server e keymappings (`+comando`).",
+       "properties": {
+        "command": {
+         "type": "string"
+        },
+        "do": {
+         "const": "command",
+         "type": "string"
+        }
+       },
+       "required": [
+        "do",
+        "command"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Segura controles do jogo por `ms` milissegundos.",
+       "properties": {
+        "controls": {
+         "items": {
+          "$ref": "#/$defs/Control"
+         },
+         "type": "array"
+        },
+        "do": {
+         "const": "controls",
+         "type": "string"
+        },
+        "ms": {
+         "format": "uint32",
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "required": [
+        "do",
+        "controls",
+        "ms"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Anda a pé até a coordenada (x, y, z) ou até um ponto relativo ao ped (dx = direita, dy = frente). Falha se não chegar.",
+       "properties": {
+        "do": {
+         "const": "go_to",
+         "type": "string"
+        },
+        "dx": {
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "dy": {
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "speed": {
+         "description": "1.0 = andar, 2.0 = correr (padrão), 3.0 = sprint.",
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "timeout_ms": {
+         "description": "Padrão 15000.",
+         "format": "uint32",
+         "minimum": 0,
+         "type": [
+          "integer",
+          "null"
+         ]
+        },
+        "x": {
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "y": {
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        },
+        "z": {
+         "format": "double",
+         "type": [
+          "number",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "do"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Espera uma expressão Lua do client ficar verdadeira (conferida a cada frame). Falha no timeout (padrão 5000).",
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "do": {
+         "const": "wait_until",
+         "type": "string"
+        },
+        "timeout_ms": {
+         "format": "uint32",
+         "minimum": 0,
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "do",
+        "code"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Pausa fixa. Prefira wait_until ou nui_wait.",
+       "properties": {
+        "do": {
+         "const": "sleep",
+         "type": "string"
+        },
+        "ms": {
+         "format": "uint64",
+         "minimum": 0,
+         "type": "integer"
+        }
+       },
+       "required": [
+        "do",
+        "ms"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Clica num elemento da NUI da resource, achado por texto visível ou seletor CSS. Espera o elemento aparecer (padrão 2000 ms).",
+       "properties": {
+        "do": {
+         "const": "nui_click",
+         "type": "string"
+        },
+        "resource": {
+         "type": "string"
+        },
+        "selector": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "timeout_ms": {
+         "format": "uint64",
+         "minimum": 0,
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "do",
+        "resource"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Espera um elemento da NUI ficar visível, sem clicar (padrão 5000 ms).",
+       "properties": {
+        "do": {
+         "const": "nui_wait",
+         "type": "string"
+        },
+        "resource": {
+         "type": "string"
+        },
+        "selector": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "timeout_ms": {
+         "format": "uint64",
+         "minimum": 0,
+         "type": [
+          "integer",
+          "null"
+         ]
+        }
+       },
+       "required": [
+        "do",
+        "resource"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Acrescenta texto a um campo da NUI: o do seletor, ou o último clicado com nui_click.",
+       "properties": {
+        "do": {
+         "const": "nui_type",
+         "type": "string"
+        },
+        "resource": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "selector": {
+         "type": [
+          "string",
+          "null"
+         ]
+        },
+        "text": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "do",
+        "text"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Envia uma tecla à NUI que está com o foco do jogo (não edita campos de texto; para isso use nui_type): Escape, Enter, Tab, Backspace, Delete, Space, ArrowUp/Down/Left/Right ou um caractere.",
+       "properties": {
+        "do": {
+         "const": "nui_key",
+         "type": "string"
+        },
+        "key": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "do",
+        "key"
+       ],
+       "type": "object"
+      },
+      {
+       "description": "Avalia JS no contexto da NUI da resource.",
+       "properties": {
+        "code": {
+         "type": "string"
+        },
+        "do": {
+         "const": "nui_eval",
+         "type": "string"
+        },
+        "resource": {
+         "type": "string"
+        }
+       },
+       "required": [
+        "do",
+        "resource",
+        "code"
+       ],
+       "type": "object"
+      }
+     ]
+    }
+   },
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "steps": {
+     "description": "Passos executados em ordem; para no primeiro que falhar.",
+     "items": {
+      "$ref": "#/$defs/Step"
+     },
+     "type": "array"
+    }
+   },
+   "required": [
+    "steps"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "game_screenshot",
+  "description": "Captura o cenário do jogo em JPEG (a camada NUI não aparece; para a interface use nui_screenshot). Prefira game_state e nui_snapshot quando texto resolver: são muito mais rápidos.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "game_state",
+  "description": "Estado do player no game: coordenadas, direção, velocidade, vida, veículo, se há NUI com foco. Não usa teclado, mouse nem foco da janela.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "logs",
+  "description": "Lê logs do servidor, do client FiveM ou do console JS das NUIs. Devolve as linhas mais recentes e um cursor; passe o cursor em `since` para ler só o que veio depois.",
+  "inputSchema": {
+   "$defs": {
+    "LogSource": {
+     "enum": [
+      "server",
+      "client",
+      "nui"
+     ],
+     "type": "string"
+    }
+   },
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "contains": {
+     "description": "Filtra linhas que contêm este texto (sem diferenciar maiúsculas).",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "limit": {
+     "description": "Máximo de linhas (as mais recentes). Padrão 50.",
+     "format": "uint",
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "since": {
+     "description": "Cursor devolvido por uma chamada anterior: traz só o que veio depois. Sem ele, traz o final do log.",
+     "format": "uint64",
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    },
+    "source": {
+     "$ref": "#/$defs/LogSource",
+     "description": "\"server\" (console do FXServer), \"client\" (log do FiveM) ou \"nui\" (console JS das NUIs)."
+    }
+   },
+   "required": [
+    "source"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_click",
+  "description": "Clica num elemento da NUI achado por texto visível ou seletor CSS. O clique é injetado no navegador da NUI: não move o cursor nem exige foco.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "resource": {
+     "description": "Nome da resource dona da NUI.",
+     "type": "string"
+    },
+    "selector": {
+     "description": "Seletor CSS.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "text": {
+     "description": "Texto visível do elemento (ou placeholder de um campo). Use este ou `selector`.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "timeout_ms": {
+     "description": "Quanto esperar o elemento aparecer. Padrão 2000.",
+     "format": "uint64",
+     "minimum": 0,
+     "type": [
+      "integer",
+      "null"
+     ]
+    }
+   },
+   "required": [
+    "resource"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_eval",
+  "description": "Avalia JavaScript no contexto da NUI de uma resource e devolve o valor.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "code": {
+     "description": "Expressão JS; promises são aguardadas. O valor precisa ser serializável em JSON.",
+     "type": "string"
+    },
+    "resource": {
+     "description": "Nome da resource dona da NUI.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "resource",
+    "code"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_key",
+  "description": "Envia uma tecla à NUI que está com o foco do jogo (ex.: Escape para fechar, Enter para confirmar). Não edita campos de texto; para isso use nui_type.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "key": {
+     "description": "Escape, Enter, Tab, Backspace, Delete, Space, ArrowUp, ArrowDown, ArrowLeft, ArrowRight ou um caractere.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "key"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_list",
+  "description": "Lista as resources cuja NUI tem texto visível agora, com uma prévia. Use para descobrir qual interface está aberta.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_screenshot",
+  "description": "Captura só a camada NUI em JPEG (o cenário do jogo sai preto). Mais rápido que game_screenshot para conferir layout de interface.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_snapshot",
+  "description": "Lê a NUI de uma resource: texto visível e elementos clicáveis (tag, rótulo, centro x/y). Substitui screenshot para entender a tela.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "resource": {
+     "description": "Nome da resource dona da NUI (ex.: \"painel\").",
+     "type": "string"
+    }
+   },
+   "required": [
+    "resource"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "nui_type",
+  "description": "Escreve texto num campo da NUI: o do seletor, ou o último clicado com nui_click. Acrescenta ao valor atual e dispara os eventos de input; funciona com o game sem foco.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "resource": {
+     "description": "Resource dona da NUI. Sem ela, usa a do último nui_click.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "selector": {
+     "description": "Seletor CSS do campo. Sem ele, usa o último elemento clicado com nui_click.",
+     "type": [
+      "string",
+      "null"
+     ]
+    },
+    "text": {
+     "description": "Texto a acrescentar ao campo.",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "type": "object"
+  }
+ },
+ {
+  "name": "server_command",
+  "description": "Executa um comando no console do servidor (ensure, restart, stop, refresh, etc.) e devolve a saída.",
+  "inputSchema": {
+   "$schema": "https://json-schema.org/draft/2020-12/schema",
+   "properties": {
+    "command": {
+     "description": "Comando do console do servidor, ex.: \"ensure painel\", \"restart hud\", \"refresh\".",
+     "type": "string"
+    }
+   },
+   "required": [
+    "command"
+   ],
+   "type": "object"
+  }
+ }
+]
