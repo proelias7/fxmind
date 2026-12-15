@@ -7,6 +7,7 @@ const path = require("path");
 const { installHooks, isGitHookInstalled } = require("../hooks");
 const { installMcp, mcpLaunchWarnings } = require("../mcp-install");
 const fivemRcon = require("../fivem-rcon");
+const fxpilot = require("../fxpilot");
 const { installClaudePromptHook } = require("../prompt-context");
 
 function cursorHooksPresent(targetRoot) {
@@ -163,6 +164,15 @@ function installProjectMcp(targetRoot, agents) {
 function installProjectFivem(targetRoot) {
   try {
     const result = fivemRcon.installFivemDev({ root: path.resolve(targetRoot) });
+    // fxpilot config only (no download): the binary comes on the first fxpilot tool call.
+    if (fxpilot.supported()) {
+      const pilot = fxpilot.writeConfig(path.resolve(targetRoot));
+      if (pilot.action !== "kept" || pilot.devMode === "added") {
+        result.changed = true;
+        result.steps.push({ step: "fxpilot", path: pilot.path, action: pilot.action });
+        result.warnings.push(...pilot.warnings);
+      }
+    }
     if (!result.changed) {
       return { changed: false };
     }

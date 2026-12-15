@@ -110,6 +110,10 @@ const PROJECT_GITIGNORE_LINES = [
   ".fxmind/rcon.json",
   ".fxmind/graph-cache.json",
   ".fxmind/tmp/",
+  // fxpilot (fivem pack): machine paths, bridge token, logs, DB snapshots, portable MariaDB.
+  ".fxmind/fxpilot/",
+  // fxpilot's agent_bridge resource, installed into the server from the binary.
+  "resources/[fxpilot]/",
   // Machine-local install state, rewritten on every `fxmind install`/`update`.
   ".fxmind/store.json",
   ".fxmind/packs.lock.json",

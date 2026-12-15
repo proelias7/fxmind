@@ -54,6 +54,7 @@
     { "src": "resource-design.template.md", "dest": "templates/resource-design.md" },
     { "src": "domain-routing.md", "dest": "policy/domain-routing.md" },
     { "src": "nui-boilerplate.md", "dest": "policy/nui-boilerplate.md" },
+    { "src": "fxpilot-testing.md", "dest": "policy/fxpilot-testing.md" },
     { "src": "audit-procedure.md", "dest": "audits/procedure.md" }
   ]
 }

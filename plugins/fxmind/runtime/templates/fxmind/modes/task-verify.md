@@ -26,7 +26,7 @@ For visual or interaction changes, use the available browser tool or installed b
 
 Do not substitute curl, source review, DOM assertions alone or a build for visual inspection. Never fabricate screenshots, traces or tool observations. If the browser/runtime/login is unavailable, finish feasible checks, record blocked evidence with the concrete reason and explain what remains. Do not describe the UI as verified.
 
-FiveM NUI: browser preview checks web behavior; CEF-specific claims require the NUI open in-game, actual visual evidence and console/DOM evidence when available. Clean up temporary wire/probe before final validation. If only browser preview was possible, record the missing in-game verification as a blocked runtime check.
+FiveM NUI: browser preview checks web behavior; CEF-specific claims require the NUI open in-game, actual visual evidence and console/DOM evidence when available (with fxpilot: `nui_screenshot`, `nui_snapshot`, `logs`). Clean up temporary wire/probe before final validation. If only browser preview was possible, record the missing in-game verification as a blocked runtime check.
 
 ## Optional independent review
 
