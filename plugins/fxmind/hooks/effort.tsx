@@ -2991,6 +2991,12 @@ export function latestRelease(text: string): { version: string; note: string } |
 export function updateSnoozed(hidden: { version: string; at: number } | null, version: string, now: number): boolean {
   return !!hidden && hidden.version === version && now - hidden.at < UPDATE_SNOOZE_MS
 }
+/** Whether `root` is a copy that claude.ai syncs to this computer (a plugin uploaded to the account): the app runs it in
+ * place of the local install, and Update (claude plugin update) never reaches it, so offering Update there only loops. */
+export function accountCopy(root: string): boolean {
+  const p = root.replaceAll('\\', '/')
+  return /\/plugins\/synced\//i.test(p) || /\/Claude\/rpm\//i.test(p)
+}
 async function installedVersion($: EngineInterface): Promise<string | undefined> {
   const text = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).catch(() => '')
   try {
@@ -3114,6 +3120,12 @@ async function checkUpdate($: EngineInterface) {
     if (shown) await update($, updateCard, () => null)
     // A version found earlier is stale once this one is as new (installed some other way): the button looks again.
     await update($, updateCheck, cur => (cur.startsWith('found ') ? 'idle' : cur))
+    return
+  }
+  if (accountCopy($.plugin.root)) {
+    // A newer version is out, but this chat runs the account's synced copy: it updates when the plugin on claude.ai does.
+    lastUpdateCheck += `; this chat runs the copy synced from claude.ai (${$.plugin.root}): upload ${latest.version} there`
+    if (shown) await update($, updateCard, () => null)
     return
   }
   const now = await $.clock.now()
