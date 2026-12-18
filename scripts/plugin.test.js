@@ -62,9 +62,11 @@ test("marketplace plugin bundle carries the whole runtime and is in sync", () =>
   for (const [event, arg] of [["SessionStart", "setup"], ["UserPromptSubmit", "prompt"], ["PreToolUse", "pre"], ["PostToolUse", "post"]]) {
     assert.match(hooks[event][0].hooks[0].command, new RegExp("plugin-hook\\.js\" " + arg + "$"), event);
   }
-  for (const bin of ["bin/fxmind", "bin/fxmind.cmd"]) {
+  for (const bin of ["cli/fxmind", "cli/fxmind.cmd"]) {
     assert.match(fs.readFileSync(path.join(ROOT, bundle, bin), "utf8"), /scripts[\\/]fxmind-cli\.js/, bin);
   }
+  // A plugin uploaded to a claude.ai account may not have a top-level bin/.
+  assert.equal(fs.existsSync(path.join(ROOT, bundle, "bin")), false, "bin/ is refused by account plugins: use cli/");
   for (const mcp of ["mcp.json", ".cursor-plugin"]) {
     assert.equal(fs.existsSync(path.join(ROOT, bundle, mcp)), false, mcp + " would register a second MCP");
   }
@@ -173,4 +175,30 @@ test("stdio adapter lists MCP tools for the selected project", async (t) => {
     if (cp.exitCode === null) cp.kill();
     fs.rmSync(temp, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
+});
+
+test("SessionStart puts cli/ on the Bash tool's PATH once", () => {
+  const hook = require("../plugins/fxmind/scripts/plugin-hook.js");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-envfile-"));
+  try {
+    const file = path.join(temp, "env.sh");
+    assert.equal(hook.exposeCli({}), false, "no CLAUDE_ENV_FILE: nothing");
+    assert.equal(hook.exposeCli({ CLAUDE_ENV_FILE: file }, "linux"), true);
+    assert.equal(hook.exposeCli({ CLAUDE_ENV_FILE: file }, "linux"), false, "not twice");
+    assert.match(fs.readFileSync(file, "utf8"), /^export PATH=".*[\/]cli:\$PATH"\n$/);
+    assert.equal(hook.shellPath("C:\\Users\\a\\cli", "win32"), "/c/Users/a/cli");
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("the account ZIP has the plugin at its root and no bin/", () => {
+  const pack = require("./pack-account-plugin");
+  assert.deepEqual(pack.accountProblems(pack.listFiles(path.join(ROOT, "plugins", "fxmind"))), []);
+  assert.deepEqual(pack.accountProblems(["bin/x"]), ["no .claude-plugin/plugin.json", "a top-level bin/ folder (account plugins refuse it)"]);
+  assert.equal(pack.crc32(Buffer.from("123456789")), 0xcbf43926);
+  const zlib = require("node:zlib");
+  const buf = pack.zip([["a.txt", Buffer.from("hi"), 0o755]]);
+  assert.equal(buf.readUInt32LE(0), 0x04034b50);
+  assert.equal(zlib.inflateRawSync(buf.subarray(30 + 5, 30 + 5 + buf.readUInt32LE(18))).toString(), "hi");
 });

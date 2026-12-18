@@ -16,3 +16,4 @@ tests/
 test-sandbox/
 # local dogfooding state when fxmind is run against its own repo
 .fxmind/
+dist/
