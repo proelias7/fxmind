@@ -1,7 +1,7 @@
 import { describe, expect, mock, test as baseTest } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { SETUP_PROMPT, behindHint, helperFloor, namedEffort, hotVisible, looksLikeRedo, REDO_STAY_PROMPTS, routeWorth, syncPlan, tipped, bounded, handoffEvidence, parseHandoffAnswer, withJevKey, parseVerdict, capped, resetLabel, HANDOFF_PROMPT, handoffMessage, withAttachments, endsOnQuestion, keepsEffort, benchGrade, benchReport, judgeFailure, contextFrom, readConfig, asSpent, cacheColor, cacheLabel, cacheClock, cacheSafe, cacheTtlOf, mostlyCached, isFollowUp, parseJevAnswer, parseJevKey, savedText, forkOutcome, setupNext, setupBack, setupCounter, dashboardLines, flashColor, handoffGlowStep, weighted, handoffLook, handoffPillSvg, isNewer, accountCopy, latestRelease, updateSnoozed, updateFailure, claudeCandidates, fxmindCandidates, pillCells, ghostPillSvg, noClaudeHint, compactTranscript, judgeGlowSvg, judgeGlowAt, judgeBrightnessAt, JUDGE_RISE_MS, JUDGE_FADE_MS, JUDGE_STEP_MS, JUDGE_PIECE_MS } from './effort'
+import { SETUP_PROMPT, behindHint, helperFloor, namedEffort, hotVisible, looksLikeRedo, REDO_STAY_PROMPTS, routeWorth, syncPlan, tipped, bounded, handoffEvidence, parseHandoffAnswer, withJevKey, parseVerdict, capped, resetLabel, HANDOFF_PROMPT, handoffMessage, withAttachments, endsOnQuestion, keepsEffort, benchGrade, benchReport, judgeFailure, contextFrom, readConfig, asSpent, cacheColor, cacheLabel, cacheClock, cacheSafe, cacheTtlOf, mostlyCached, isFollowUp, parseJevAnswer, parseJevKey, savedText, forkOutcome, setupNext, setupBack, setupCounter, dashboardLines, flashColor, handoffGlowStep, weighted, handoffLook, handoffPillSvg, isNewer, updatable, latestRelease, updateSnoozed, updateFailure, claudeCandidates, fxmindCandidates, pillCells, ghostPillSvg, noClaudeHint, compactTranscript, judgeGlowSvg, judgeGlowAt, judgeBrightnessAt, JUDGE_RISE_MS, JUDGE_FADE_MS, JUDGE_STEP_MS, JUDGE_PIECE_MS } from './effort'
 import { ART_COLUMNS, artFrame, artPixel, MOVING } from './art'
 import { MARK_SVG } from './brand-mark'
 import { setLanguage, tr } from './i18n'
@@ -4434,14 +4434,14 @@ describe('an update that did not land', () => {
   })
 })
 
-describe('accountCopy', () => {
-  test('the copies claude.ai syncs are account copies', () => {
-    expect(accountCopy('C:\\Users\\a\\AppData\\Roaming\\Claude\\rpm\\d2866f1c\\458a9471\\plugin_01Sx')).toBe(true)
-    expect(accountCopy('C:\\Users\\a\\.claude\\plugins\\synced\\458a_d286\\fxmind')).toBe(true)
-    expect(accountCopy('/home/a/.claude/plugins/synced/x/fxmind')).toBe(true)
+describe('updatable', () => {
+  test('only an install claude plugin manages can be updated', () => {
+    expect(updatable('C:\\Users\\a\\.claude\\plugins\\cache\\fxmind\\fxmind\\1.2.48')).toBe(true)
+    expect(updatable('/home/a/.claude/plugins/cache/fxmind/fxmind/1.2.48')).toBe(true)
   })
-  test('the local install and a working copy are not', () => {
-    expect(accountCopy('C:\\Users\\a\\.claude\\plugins\\cache\\fxmind\\fxmind\\1.2.48')).toBe(false)
-    expect(accountCopy('/home/a/src/fxmind/plugins/fxmind')).toBe(false)
+  test('the copies claude.ai syncs and working copies cannot', () => {
+    expect(updatable('C:\\Users\\a\\AppData\\Roaming\\Claude\\rpm\\d2866f1c\\458a9471\\plugin_01Sx')).toBe(false)
+    expect(updatable('C:\\Users\\a\\.claude\\plugins\\synced\\458a_d286\\fxmind')).toBe(false)
+    expect(updatable('/home/a/src/fxmind/plugins/fxmind')).toBe(false)
   })
 })

@@ -2991,11 +2991,12 @@ export function latestRelease(text: string): { version: string; note: string } |
 export function updateSnoozed(hidden: { version: string; at: number } | null, version: string, now: number): boolean {
   return !!hidden && hidden.version === version && now - hidden.at < UPDATE_SNOOZE_MS
 }
-/** Whether `root` is a copy that claude.ai syncs to this computer (a plugin uploaded to the account): the app runs it in
- * place of the local install, and Update (claude plugin update) never reaches it, so offering Update there only loops. */
-export function accountCopy(root: string): boolean {
+/** Whether the copy at `root` is one the Update button can replace: only an install that `claude plugin` manages, under
+ * plugins/cache. A copy claude.ai syncs from the account (Claude/rpm, plugins/synced), a --plugin-dir or folder working
+ * copy, any other place, is run as it is: Update never reaches it, so offering it there only came back in every chat. */
+export function updatable(root: string): boolean {
   const p = root.replaceAll('\\', '/')
-  return /\/plugins\/synced\//i.test(p) || /\/Claude\/rpm\//i.test(p)
+  return /\/plugins\/cache\//i.test(p) && !/\/plugins\/synced\//i.test(p) && !/\/Claude\/rpm\//i.test(p)
 }
 async function installedVersion($: EngineInterface): Promise<string | undefined> {
   const text = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).catch(() => '')
@@ -3122,9 +3123,9 @@ async function checkUpdate($: EngineInterface) {
     await update($, updateCheck, cur => (cur.startsWith('found ') ? 'idle' : cur))
     return
   }
-  if (accountCopy($.plugin.root)) {
-    // A newer version is out, but this chat runs the account's synced copy: it updates when the plugin on claude.ai does.
-    lastUpdateCheck += `; this chat runs the copy synced from claude.ai (${$.plugin.root}): upload ${latest.version} there`
+  if (!updatable($.plugin.root)) {
+    // A newer version is out, but this chat runs a copy Update cannot replace (the account's synced copy, a folder).
+    lastUpdateCheck += `; this chat runs ${$.plugin.root}, which Update cannot replace: update it where it comes from (claude.ai plugins, git pull)`
     if (shown) await update($, updateCard, () => null)
     return
   }
