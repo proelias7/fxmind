@@ -171,7 +171,8 @@ describe("panel-api", () => {
       assert.equal(result.ok, true);
       assert.deepEqual(result.nodes, [{ id: "n1" }]);
       assert.equal(result.links.length, 1);
-      assert.deepEqual(result.meta, { version: 1 });
+      // No memory-index.json yet: served as stale while a rebuild is queued.
+      assert.deepEqual(result.meta, { version: 1, stale: true });
     } finally {
       fs.rmSync(cwd, { recursive: true, force: true });
     }
