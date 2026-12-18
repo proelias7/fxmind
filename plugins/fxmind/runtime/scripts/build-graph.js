@@ -591,6 +591,40 @@ function inferLinks(learnedNodes) {
   return links;
 }
 
+// Name coincidences and low-score cross-file guesses made ~100k links for a
+// couple dozen memories. Full detail stays in atomic-index.json (retrieval);
+// the knowledge graph keeps the links worth drawing.
+const WEAK_LINK_TYPES = new Set(["same-symbol"]);
+const MIN_INFERRED_SCORE = 0.85;
+const MAX_ATOMIC_LINKS = 20000;
+const MEMORY_GROUPS = new Set(["memory-atom", "verified-atom", "learned"]);
+
+function isWeakAtomicLink(link) {
+  const type = String(link.type || link.kind || "");
+  if (WEAK_LINK_TYPES.has(type)) return true;
+  const score = Number(link.score);
+  return link.confidence === "inferred" && Number.isFinite(score) && score < MIN_INFERRED_SCORE;
+}
+
+function pruneAtomicLinks(atomicLinks, atomicNodes, limit = MAX_ATOMIC_LINKS) {
+  const groups = new Map(atomicNodes.map((node) => [node.id, node.group]));
+  const kept = atomicLinks.filter(
+    (link) => groups.has(link.source) && groups.has(link.target) && !isWeakAtomicLink(link),
+  );
+  if (kept.length > limit) {
+    // Links that touch memory first, then code flow, then resource membership.
+    const rank = (link) =>
+      MEMORY_GROUPS.has(groups.get(link.source)) || MEMORY_GROUPS.has(groups.get(link.target))
+        ? 0
+        : link.type === "belongs-to"
+          ? 2
+          : 1;
+    kept.sort((a, b) => rank(a) - rank(b) || (Number(b.score) || 1) - (Number(a.score) || 1));
+    kept.length = limit;
+  }
+  return { links: kept, dropped: atomicLinks.length - kept.length };
+}
+
 function stripInternalFields(node) {
   const clean = { ...node };
   for (const key of Object.keys(clean)) {
@@ -601,24 +635,86 @@ function stripInternalFields(node) {
   return clean;
 }
 
+const GRAPH_DATA_MARKER = "/*__GRAPH_DATA__*/";
+const HTML_TEMPLATE_PATH = path.join(__dirname, "..", "templates", "fxmind", "knowledge-graph.html");
+// The HTML viewer draws topic memories only; code symbols and atoms stay in
+// knowledge-graph.json. Embedding them blew past V8's max string length.
+const HTML_NODE_GROUPS = new Set(["learned", "catalog", "foreign"]);
+
+function htmlGraphProjection(graphData) {
+  const nodes = (graphData.nodes || []).filter((node) => HTML_NODE_GROUPS.has(node.group));
+  const ids = new Set(nodes.map((node) => node.id));
+  const links = (graphData.links || []).filter(
+    (link) => ids.has(link.source?.id ?? link.source) && ids.has(link.target?.id ?? link.target),
+  );
+  return { ...graphData, nodes, links };
+}
+
+function htmlTemplateFor(htmlPath) {
+  const current = fs.readFileSync(htmlPath, "utf8");
+  if (current.includes(GRAPH_DATA_MARKER)) return current;
+  // Already filled: start again from the packaged template instead of
+  // regex-replacing megabytes of embedded JSON.
+  if (fs.existsSync(HTML_TEMPLATE_PATH)) {
+    const template = fs.readFileSync(HTML_TEMPLATE_PATH, "utf8");
+    if (template.includes(GRAPH_DATA_MARKER)) return template;
+  }
+  const match = /const GRAPH_DATA = [\s\S]*?;\s*\n/.exec(current);
+  if (!match) return null;
+  return `${current.slice(0, match.index)}const GRAPH_DATA = ${GRAPH_DATA_MARKER};\n${current.slice(match.index + match[0].length)}`;
+}
+
+// JSON inside <script>: never let a value close the tag.
+function scriptSafe(json) {
+  return json.replace(/<\//g, "<\\/").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+}
+
+/** Writes JSON piece by piece so no single string holds the whole graph. */
+function writeJsonStream(fd, value, transform = (chunk) => chunk) {
+  const out = (chunk) => fs.writeSync(fd, transform(chunk));
+  out("{");
+  let first = true;
+  for (const [key, item] of Object.entries(value)) {
+    if (item === undefined) continue;
+    out(`${first ? "" : ","}\n  ${JSON.stringify(key)}: `);
+    first = false;
+    if (Array.isArray(item)) {
+      out("[");
+      item.forEach((entry, index) => out(`${index ? "," : ""}\n    ${JSON.stringify(entry)}`));
+      out(item.length ? "\n  ]" : "]");
+    } else {
+      out(JSON.stringify(item));
+    }
+  }
+  out("\n}");
+}
+
+function writeFileAtomic(filePath, writer) {
+  const tmp = `${filePath}.${process.pid}.tmp`;
+  const fd = fs.openSync(tmp, "w");
+  try {
+    writer(fd);
+  } catch (error) {
+    fs.closeSync(fd);
+    try { fs.unlinkSync(tmp); } catch { /* ignore */ }
+    throw error;
+  }
+  fs.closeSync(fd);
+  fs.renameSync(tmp, filePath);
+}
+
 function syncKnowledgeGraphHtmlAt(htmlPath, graphData) {
   if (!fs.existsSync(htmlPath)) {
     return false;
   }
-
-  const graphJsonStr = JSON.stringify(graphData, null, 2);
-  let html = fs.readFileSync(htmlPath, "utf8");
-
-  if (html.includes("/*__GRAPH_DATA__*/")) {
-    html = html.replace("/*__GRAPH_DATA__*/", graphJsonStr);
-  } else {
-    html = html.replace(
-      /const GRAPH_DATA = [\s\S]*?;\s*\n/,
-      `const GRAPH_DATA = ${graphJsonStr};\n`,
-    );
-  }
-
-  fs.writeFileSync(htmlPath, html, "utf8");
+  const template = htmlTemplateFor(htmlPath);
+  if (!template) return false;
+  const at = template.indexOf(GRAPH_DATA_MARKER);
+  writeFileAtomic(htmlPath, (fd) => {
+    fs.writeSync(fd, template.slice(0, at));
+    writeJsonStream(fd, htmlGraphProjection(graphData), scriptSafe);
+    fs.writeSync(fd, template.slice(at + GRAPH_DATA_MARKER.length));
+  });
   return true;
 }
 
@@ -766,12 +862,13 @@ function buildGraphData(projectRoot, options = {}) {
 
       const slug = entry.name.replace(/\.md$/i, "").toLowerCase();
       const filePath = path.join(memoryDir, entry.name);
-      const mtimeMs = fs.statSync(filePath).mtimeMs;
+      const { mtimeMs, size } = fs.statSync(filePath);
       const cached = cacheFiles[slug];
 
       if (
         cached &&
         cached.mtimeMs === mtimeMs &&
+        cached.size === size &&
         cached.node &&
         typeof cached.node === "object"
       ) {
@@ -780,14 +877,14 @@ function buildGraphData(projectRoot, options = {}) {
           ...cached.node,
           _content: extractMemoryBody(content),
         });
-        nextCacheFiles[slug] = { mtimeMs, node: cached.node };
+        nextCacheFiles[slug] = { mtimeMs, size, node: cached.node };
         continue;
       }
 
       const content = fs.readFileSync(filePath, "utf8");
       const node = buildLearnedNode(slug, content, indexRows.get(slug), projectRootResolved);
       learnedNodes.push(node);
-      nextCacheFiles[slug] = { mtimeMs, node: nodeForCache(node) };
+      nextCacheFiles[slug] = { mtimeMs, size, node: nodeForCache(node) };
     }
   }
 
@@ -834,8 +931,8 @@ function buildGraphData(projectRoot, options = {}) {
   // The source index is kept separately for complete, cheap retrieval.
   const atomicIndex = atomic.readAtomic(projectRootResolved);
   const atomicNodes = atomicIndex?.nodes || [];
-  const atomicLinks = atomicIndex?.links || [];
-  links.push(...atomicLinks);
+  const prunedAtomic = pruneAtomicLinks(atomicIndex?.links || [], atomicNodes);
+  links.push(...prunedAtomic.links);
   const allNodes = [...learnedNodes, ...foreignNodes, ...catalogNodes, ...atomicNodes].map(
     stripInternalFields,
   );
@@ -858,6 +955,7 @@ function buildGraphData(projectRoot, options = {}) {
         facts: atomicNodes.filter((node) => node.group === "memory-atom").length,
         symbols: atomicNodes.filter((node) => node.group === "code-symbol").length,
         links: links.length,
+        droppedLinks: prunedAtomic.dropped,
         tokens: allNodes.reduce((sum, node) => sum + (node.tokens || 0), 0),
       },
     },
@@ -875,23 +973,33 @@ function writeGraph(projectRoot, graphData, options = {}) {
   const localHtml = writeLocal(projectRoot, "graphHtml");
   ensureDirFor(jsonPath);
 
-  fs.writeFileSync(jsonPath, `${JSON.stringify(graphData, null, 2)}\n`, "utf8");
-  if (updateHtml) {
-    syncKnowledgeGraphHtml(projectRoot, graphData);
-  }
-
+  // The memory index is cheap and is what the panel lists: write it first so
+  // a failure further down (huge graph, HTML) never leaves it stale.
   let memoryIndex = null;
+  try {
+    const { writeMemoryIndex } = require("./fxmind-tools");
+    memoryIndex = writeMemoryIndex(projectRoot);
+  } catch {
+    // optional — fxmind-tools may not be available in odd load orders
+  }
   try {
     const { ensureProjectGitignore } = require("./lib/project-gitignore");
     ensureProjectGitignore(projectRoot);
   } catch {
     // gitignore heal is best-effort
   }
-  try {
-    const { writeMemoryIndex } = require("./fxmind-tools");
-    memoryIndex = writeMemoryIndex(projectRoot);
-  } catch {
-    // optional — fxmind-tools may not be available in odd load orders
+
+  writeFileAtomic(jsonPath, (fd) => {
+    writeJsonStream(fd, graphData);
+    fs.writeSync(fd, "\n");
+  });
+  let htmlError = null;
+  if (updateHtml) {
+    try {
+      syncKnowledgeGraphHtml(projectRoot, graphData);
+    } catch (error) {
+      htmlError = String(error?.message || error);
+    }
   }
 
   const htmlExisting = resolveLocal(projectRoot, "graphHtml");
@@ -906,6 +1014,7 @@ function writeGraph(projectRoot, graphData, options = {}) {
         ? globalHtml
         : localHtml,
     memoryIndex,
+    ...(htmlError ? { htmlError } : {}),
   };
 }
 
@@ -987,13 +1096,16 @@ function runGraphCli(argv = process.argv.slice(3)) {
     console.log(`  tokens   → ~${graphData.meta.counts.tokens.toLocaleString("en-US")}`);
     console.log(`  json     → ${paths.jsonPath}`);
     console.log(`  html     → ${paths.htmlPath}`);
+    if (paths.htmlError) {
+      console.log(`  html     → skipped (${paths.htmlError})`);
+    }
     if (paths.memoryIndex) {
       console.log(
         `  index    → ${paths.memoryIndex.path} (${paths.memoryIndex.count} memories)`,
       );
     }
 
-    if (options.open) {
+    if (options.open && !paths.htmlError) {
       openGraphInBrowser(paths.absoluteHtmlPath);
       console.log("  browser  → opened");
     }
@@ -1013,6 +1125,7 @@ module.exports = {
   openGraphInBrowser,
   runGraphCli,
   inferLinks,
+  pruneAtomicLinks,
   resourceFromPath,
   GRAPH_CACHE_SCHEMA,
   GRAPH_CACHE_FILE,

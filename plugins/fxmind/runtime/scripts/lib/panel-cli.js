@@ -730,6 +730,8 @@ function whichBin(name) {
     if (process.platform === "win32") {
       const out = execFileSync("cmd.exe", ["/d", "/s", "/c", "where", name], {
         encoding: "utf8",
+        // `where` prints "INFO: Could not find files..." on stderr when absent.
+        stdio: ["ignore", "pipe", "ignore"],
         windowsHide: true,
       }).trim();
       const lines = out.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -740,7 +742,7 @@ function whichBin(name) {
         lines[0];
       return preferred || null;
     }
-    execFileSync("which", [name], { encoding: "utf8" });
+    execFileSync("which", [name], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
     return name;
   } catch {
     return null;
