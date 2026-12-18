@@ -2991,6 +2991,13 @@ export function latestRelease(text: string): { version: string; note: string } |
 export function updateSnoozed(hidden: { version: string; at: number } | null, version: string, now: number): boolean {
   return !!hidden && hidden.version === version && now - hidden.at < UPDATE_SNOOZE_MS
 }
+/** Whether the copy at `root` is one the Update button can replace: only an install that `claude plugin` manages, under
+ * plugins/cache. A copy claude.ai syncs from the account (Claude/rpm, plugins/synced), a --plugin-dir or folder working
+ * copy, any other place, is run as it is: Update never reaches it, so offering it there only came back in every chat. */
+export function updatable(root: string): boolean {
+  const p = root.replaceAll('\\', '/')
+  return /\/plugins\/cache\//i.test(p) && !/\/plugins\/synced\//i.test(p) && !/\/Claude\/rpm\//i.test(p)
+}
 async function installedVersion($: EngineInterface): Promise<string | undefined> {
   const text = await $.fs.read(`${$.plugin.root}/.claude-plugin/plugin.json`).catch(() => '')
   try {
@@ -3114,6 +3121,12 @@ async function checkUpdate($: EngineInterface) {
     if (shown) await update($, updateCard, () => null)
     // A version found earlier is stale once this one is as new (installed some other way): the button looks again.
     await update($, updateCheck, cur => (cur.startsWith('found ') ? 'idle' : cur))
+    return
+  }
+  if (!updatable($.plugin.root)) {
+    // A newer version is out, but this chat runs a copy Update cannot replace (the account's synced copy, a folder).
+    lastUpdateCheck += `; this chat runs ${$.plugin.root}, which Update cannot replace: update it where it comes from (claude.ai plugins, git pull)`
+    if (shown) await update($, updateCard, () => null)
     return
   }
   const now = await $.clock.now()
