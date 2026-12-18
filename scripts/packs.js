@@ -119,6 +119,13 @@ function getDefaultSkillsForPacks(packIds) {
 
 function validatePackIds(packIds) {
   const available = new Set(listPackIds());
+  if (packIds.length && !available.size) {
+    // packs/ is gone from this install: usually an `npm install -g` that failed halfway (EBUSY on Windows).
+    throw new Error(
+      `Unknown pack: ${packIds[0]}. This fxmind install has no packs (${PACKS_DIR} is missing or empty), ` +
+        "so it is incomplete. Close editors using fxmind and run: npm install -g github:proelias7/fxmind",
+    );
+  }
   for (const packId of packIds) {
     if (!available.has(packId)) {
       throw new Error(

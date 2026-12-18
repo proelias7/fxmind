@@ -91,3 +91,15 @@ describe("multiple packs", () => {
     assert.deepEqual(packs.installedPackIds(root), ["fivem", "web"]);
   });
 });
+
+describe("fivem pack resolution", () => {
+  it("ships fivem and validates it", () => {
+    assert.ok(packs.listPackIds().includes("fivem"));
+    assert.doesNotThrow(() => packs.validatePackIds(["fivem"]));
+    assert.equal(packs.getPack("fivem").source, "bundled");
+  });
+
+  it("names a real unknown pack with the list of available ones", () => {
+    assert.throws(() => packs.validatePackIds(["nope"]), /Unknown pack: nope\. Available: .*fivem/);
+  });
+});
