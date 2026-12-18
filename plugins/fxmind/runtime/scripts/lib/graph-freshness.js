@@ -11,12 +11,48 @@ function graphJsonPath(projectRoot) {
   return resolveInDataRoot(resolveDataRoot(projectRoot), "graphJson");
 }
 
+function memoryIndexJsonPath(projectRoot) {
+  return resolveInDataRoot(resolveDataRoot(projectRoot), "memoryIndexJson");
+}
+
+function currentMemorySlugs(projectRoot) {
+  const memoryDir = resolveMemoryDir(projectRoot);
+  if (!fs.existsSync(memoryDir)) return [];
+  return fs
+    .readdirSync(memoryDir, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".md") && entry.name !== "_index.md")
+    .map((entry) => entry.name.replace(/\.md$/i, "").toLowerCase())
+    .sort();
+}
+
+/**
+ * Memories added, removed or restored with an old mtime (git checkout, copy,
+ * backup) are invisible to an mtime check: compare the set of slugs the
+ * memory index lists with the files on disk.
+ */
+function memorySetChanged(projectRoot) {
+  const resolved = path.resolve(projectRoot);
+  const indexPath = memoryIndexJsonPath(resolved);
+  if (!indexPath || !fs.existsSync(indexPath)) return true;
+  try {
+    const index = JSON.parse(fs.readFileSync(indexPath, "utf8"));
+    const indexed = (Array.isArray(index?.memories) ? index.memories : [])
+      .map((memory) => String(memory.slug || "").toLowerCase())
+      .sort();
+    const current = currentMemorySlugs(resolved);
+    return indexed.length !== current.length || indexed.some((slug, i) => slug !== current[i]);
+  } catch {
+    return true;
+  }
+}
+
 function isGraphStale(projectRoot) {
   const resolved = path.resolve(projectRoot);
   const jsonPath = graphJsonPath(resolved);
   if (!fs.existsSync(jsonPath)) {
     return true;
   }
+  if (memorySetChanged(resolved)) return true;
 
   const graphMtime = fs.statSync(jsonPath).mtimeMs;
   const atomicPath = path.join(resolveDataRoot(resolved), "graph", "atomic-index.json");
@@ -29,7 +65,8 @@ function isGraphStale(projectRoot) {
         continue;
       }
       const filePath = path.join(memoryDir, entry.name);
-      if (fs.statSync(filePath).mtimeMs > graphMtime) {
+      // ">=": an edit in the same clock tick as the build may not be in it.
+      if (fs.statSync(filePath).mtimeMs >= graphMtime) {
         return true;
       }
     }
@@ -53,6 +90,8 @@ function graphNoAuto() {
 function shouldDebounceRebuild(projectRoot, options = {}) {
   if (options.force) return false;
   if (graphNoAuto()) return true;
+  // A memory that appeared or disappeared is never worth waiting 10 min for.
+  if (memorySetChanged(projectRoot)) return false;
   const jsonPath = graphJsonPath(projectRoot);
   if (!fs.existsSync(jsonPath)) return false;
   const graphMtime = fs.statSync(jsonPath).mtimeMs;
@@ -82,6 +121,8 @@ function scheduleGraphRebuildBackground(projectRoot, options = {}) {
   const resolved = path.resolve(projectRoot);
   setImmediate(() => {
     try {
+      // The project may be gone (or never set up) by the time this runs.
+      if (!fs.existsSync(path.join(resolved, ".fxmind"))) return;
       if (!isGraphStale(resolved)) return;
       ensureGraphFresh(resolved, {
         updateHtml: false,
@@ -97,6 +138,7 @@ function scheduleGraphRebuildBackground(projectRoot, options = {}) {
 module.exports = {
   graphJsonPath,
   isGraphStale,
+  memorySetChanged,
   ensureGraphFresh,
   shouldDebounceRebuild,
   scheduleGraphRebuildBackground,

@@ -603,6 +603,15 @@ function getProjectGraph(projectId, cwd = process.cwd(), options = {}) {
   const resolved = resolveProjectRoot(projectId, cwd, options);
   if (!resolved.ok) return resolved;
   const graphPath = resolveInDataRoot(resolveDataRoot(resolved.root), "graphJson");
+  let stale = false;
+  try {
+    const freshness = require("./graph-freshness");
+    stale = freshness.isGraphStale(resolved.root);
+    // Rebuild off the request path; the next reload gets the fresh graph.
+    if (stale) freshness.scheduleGraphRebuildBackground(resolved.root);
+  } catch {
+    /* fail-open: serve what is on disk */
+  }
   if (!graphPath || !fs.existsSync(graphPath)) {
     return { ok: false, status: 404, error: "knowledge graph not found" };
   }
@@ -623,6 +632,7 @@ function getProjectGraph(projectId, cwd = process.cwd(), options = {}) {
     if (meta.counts && typeof meta.counts === "object") {
       meta.counts = { ...meta.counts, links: links.length };
     }
+    if (stale) meta.stale = true;
     return {
       ok: true,
       nodes,
@@ -706,13 +716,15 @@ function editorBinCandidates() {
       if (process.platform === "win32") {
         const out = execFileSync("cmd.exe", ["/d", "/s", "/c", "where", name], {
           encoding: "utf8",
+          // `where` prints "INFO: Could not find files..." on stderr when absent.
+          stdio: ["ignore", "pipe", "ignore"],
           windowsHide: true,
           timeout: 4000,
         }).trim();
         const line = out.split(/\r?\n/).map((item) => item.trim()).find(Boolean);
         if (line) paths.push(line);
       } else {
-        const which = execFileSync("which", [name], { encoding: "utf8", timeout: 4000 }).trim();
+        const which = execFileSync("which", [name], { encoding: "utf8", timeout: 4000, stdio: ["ignore", "pipe", "ignore"] }).trim();
         if (which) paths.push(which);
       }
     } catch {

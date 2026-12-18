@@ -10,6 +10,7 @@ const {
   inferLinks,
   resourceFromPath,
   syncKnowledgeGraphHtml,
+  pruneAtomicLinks,
   GRAPH_CACHE_FILE,
 } = require("./build-graph");
 const { isGraphStale, ensureGraphFresh } = require("./lib/graph-freshness");
@@ -272,5 +273,94 @@ describe("isGraphStale / ensureGraphFresh", () => {
     const result = ensureGraphFresh(dir, { updateHtml: false });
     assert.equal(result.debounced, true);
     assert.equal(result.rebuilt, false);
+  });
+});
+
+describe("pruneAtomicLinks", () => {
+  const nodes = [
+    { id: "m1", group: "memory-atom" },
+    { id: "s1", group: "code-symbol" },
+    { id: "s2", group: "code-symbol" },
+    { id: "r1", group: "resource" },
+  ];
+
+  it("drops name coincidences, low-score guesses and dangling links", () => {
+    const links = [
+      { source: "s1", target: "s2", type: "same-symbol", confidence: "extracted" },
+      { source: "s1", target: "s2", type: "calls", confidence: "inferred", score: 0.75 },
+      { source: "s1", target: "s2", type: "emits", confidence: "extracted", score: 1 },
+      { source: "s1", target: "s2", type: "calls", confidence: "inferred", score: 0.85 },
+      { source: "s1", target: "gone", type: "calls", confidence: "extracted" },
+    ];
+    const result = pruneAtomicLinks(links, nodes);
+    assert.deepEqual(result.links.map((l) => `${l.type}:${l.score}`), ["emits:1", "calls:0.85"]);
+    assert.equal(result.dropped, 3);
+  });
+
+  it("keeps memory links first when over the cap", () => {
+    const links = [
+      { source: "s1", target: "r1", type: "belongs-to", confidence: "extracted" },
+      { source: "s1", target: "s2", type: "calls", confidence: "extracted", score: 1 },
+      { source: "m1", target: "s1", type: "references-symbol", confidence: "extracted" },
+    ];
+    const result = pruneAtomicLinks(links, nodes, 2);
+    assert.deepEqual(result.links.map((l) => l.type), ["references-symbol", "calls"]);
+    assert.equal(result.dropped, 1);
+  });
+});
+
+describe("knowledge-graph.html sync", () => {
+  it("re-syncs without growing and keeps $ sequences literal", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fxgraph-html-"));
+    writeMinimalProject(dir);
+    fs.appendFileSync(
+      path.join(dir, ".fxmind", "memory", "alpha.md"),
+      "Lua: local s = x .. \"$'\" .. \"$&\" .. \"$`\" </script>\n",
+    );
+    const htmlPath = path.join(dir, ".fxmind", "graph", "knowledge-graph.html");
+    writeGraph(dir, buildGraphData(dir), { updateHtml: true });
+    // Second sync: the file is filled, so the packaged template is used.
+    writeGraph(dir, buildGraphData(dir), { updateHtml: true });
+    const first = fs.readFileSync(htmlPath, "utf8");
+    writeGraph(dir, buildGraphData(dir), { updateHtml: true });
+    const third = fs.readFileSync(htmlPath, "utf8");
+    assert.ok(Math.abs(third.length - first.length) < 200, "HTML must not grow between syncs");
+    assert.ok(!third.includes("</script>\\n"), "values cannot close the script tag");
+    const start = third.indexOf("const GRAPH_DATA = ") + 19;
+    const end = third.indexOf("\n};", start) + 2;
+    const data = JSON.parse(third.slice(start, end));
+    assert.ok(data.nodes.every((n) => ["learned", "catalog", "foreign"].includes(n.group)));
+  });
+
+  it("still writes the memory index when the HTML sync fails", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fxgraph-htmlfail-"));
+    writeMinimalProject(dir);
+    const htmlPath = path.join(dir, ".fxmind", "graph", "knowledge-graph.html");
+    fs.rmSync(htmlPath);
+    fs.mkdirSync(htmlPath); // a directory where the HTML should be: sync throws
+    const paths = writeGraph(dir, buildGraphData(dir), { updateHtml: true });
+    assert.ok(paths.htmlError);
+    assert.equal(paths.memoryIndex.count, 2);
+    const graph = JSON.parse(fs.readFileSync(path.join(dir, ".fxmind", "graph", "knowledge-graph.json"), "utf8"));
+    assert.equal(graph.meta.counts.learned, 2);
+  });
+});
+
+describe("restored memories", () => {
+  it("marks the graph stale and skips the debounce when a memory appears with an old mtime", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fxgraph-restore-"));
+    writeMinimalProject(dir);
+    ensureGraphFresh(dir, { updateHtml: false });
+    assert.equal(isGraphStale(dir), false);
+    const restored = path.join(dir, ".fxmind", "memory", "gamma.md");
+    fs.writeFileSync(restored, "---\ntopic: gamma\n---\nGamma.\n", "utf8");
+    const old = new Date("2020-01-01T00:00:00Z");
+    fs.utimesSync(restored, old, old);
+    assert.equal(isGraphStale(dir), true);
+    const result = ensureGraphFresh(dir, { updateHtml: false });
+    assert.equal(result.rebuilt, true);
+    const index = JSON.parse(fs.readFileSync(path.join(dir, ".fxmind", "graph", "memory-index.json"), "utf8"));
+    assert.equal(index.count, 3);
+    assert.equal(isGraphStale(dir), false);
   });
 });
