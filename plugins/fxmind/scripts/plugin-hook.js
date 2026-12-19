@@ -4,7 +4,7 @@
 /**
  * Claude Code hooks of the fxmind plugin (declared in .claude-plugin/plugin.json):
  *
- *   setup   SessionStart       prepares the runtime once (npm deps), so the MCP and the CLI start at once
+ *   setup   SessionStart       puts cli/ on the Bash tool's PATH, prepares the runtime once (npm deps)
  *   prompt  UserPromptSubmit   memory preload (`fxmind context --hook`)
  *   pre     PreToolUse (edits) task gates A/B
  *   post    PostToolUse (edits) memory drift
@@ -51,9 +51,31 @@ function hasOwnHooks(root, env = process.env, home = os.homedir()) {
   return files.some(settingsHasFxmindHooks);
 }
 
+/** A folder as Git Bash (the Bash tool on Windows) writes it: C:\\a\\b → /c/a/b. Elsewhere as it is. */
+function shellPath(dir, platform = process.platform) {
+  if (platform !== "win32") return dir;
+  return dir.replace(/^([A-Za-z]):/, (_, d) => "/" + d.toLowerCase()).replace(/\\/g, "/");
+}
+
+/**
+ * Puts the plugin's cli/ (the `fxmind` command) on the Bash tool's PATH through CLAUDE_ENV_FILE. The folder is not
+ * named bin/: a plugin uploaded to a claude.ai account may not have a top-level bin/, and this works in both.
+ */
+function exposeCli(env = process.env, platform = process.platform) {
+  const file = env.CLAUDE_ENV_FILE;
+  if (!file) return false;
+  const line = `export PATH="${shellPath(path.join(__dirname, "..", "cli"), platform)}:$PATH"`;
+  let text = "";
+  try { text = fs.readFileSync(file, "utf8"); } catch { /* new file */ }
+  if (text.split(/\r?\n/).includes(line)) return false;
+  fs.appendFileSync(file, (text && !text.endsWith("\n") ? "\n" : "") + line + "\n");
+  return true;
+}
+
 function main(argv = process.argv.slice(2), env = process.env) {
   const event = argv[0];
   if (event === "setup") {
+    try { exposeCli(env); } catch { /* fail-open */ }
     runtime.ensureRuntime({ env, waitMs: 240000 });
     return;
   }
@@ -79,4 +101,4 @@ if (require.main === module) {
   process.exitCode = 0;
 }
 
-module.exports = { main, hasOwnHooks, findProjectRoot };
+module.exports = { main, hasOwnHooks, findProjectRoot, exposeCli, shellPath };

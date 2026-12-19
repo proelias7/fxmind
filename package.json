@@ -1,6 +1,6 @@
 {
   "name": "fxmind",
-  "version": "1.2.49",
+  "version": "1.2.50",
   "description": "Shared project memory and knowledge packs for teams of AI agents — domain skills (FiveM, Web), shared .fxmind/ memory, task gates and /fxmind commands",
   "bin": {
     "fxmind": "./scripts/install.js",
@@ -64,7 +64,8 @@
     "dev": "node scripts/serve.js --port 3847",
     "build:web": "node scripts/lib/panel-build.js",
     "prepublishOnly": "npm run build:web",
-    "build:plugin": "node scripts/build-plugin-runtime.js"
+    "build:plugin": "node scripts/build-plugin-runtime.js",
+    "pack:account": "node scripts/pack-account-plugin.js"
   },
   "homepage": "https://proelias7.github.io/fxmind/",
   "bugs": {

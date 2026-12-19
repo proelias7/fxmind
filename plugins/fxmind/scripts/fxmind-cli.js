@@ -2,7 +2,7 @@
 "use strict";
 
 /**
- * `fxmind` from the plugin: runs the CLI the plugin carries (bin/fxmind puts it on the
+ * `fxmind` from the plugin: runs the CLI the plugin carries (cli/fxmind, put on the
  * Bash tool's PATH), so `fxmind --agent claude -y`, `fxmind context`, `fxmind graph`...
  * work with no global install.
  */

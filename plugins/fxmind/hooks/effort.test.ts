@@ -1,7 +1,7 @@
 import { describe, expect, mock, test as baseTest } from 'claude-code/testing'
 import type { On } from 'claude-code'
 import type { Engine } from 'claude-code/testing'
-import { SETUP_PROMPT, behindHint, helperFloor, namedEffort, hotVisible, looksLikeRedo, REDO_STAY_PROMPTS, routeWorth, syncPlan, tipped, bounded, handoffEvidence, parseHandoffAnswer, withJevKey, parseVerdict, capped, resetLabel, HANDOFF_PROMPT, handoffMessage, withAttachments, endsOnQuestion, keepsEffort, benchGrade, benchReport, judgeFailure, contextFrom, readConfig, asSpent, cacheColor, cacheLabel, cacheClock, cacheSafe, cacheTtlOf, mostlyCached, isFollowUp, parseJevAnswer, parseJevKey, savedText, forkOutcome, setupNext, setupBack, setupCounter, dashboardLines, flashColor, handoffGlowStep, weighted, handoffLook, handoffPillSvg, isNewer, updatable, latestRelease, updateSnoozed, updateFailure, claudeCandidates, fxmindCandidates, pillCells, ghostPillSvg, noClaudeHint, compactTranscript, judgeGlowSvg, judgeGlowAt, judgeBrightnessAt, JUDGE_RISE_MS, JUDGE_FADE_MS, JUDGE_STEP_MS, JUDGE_PIECE_MS } from './effort'
+import { SETUP_PROMPT, behindHint, helperFloor, namedEffort, hotVisible, looksLikeRedo, REDO_STAY_PROMPTS, routeWorth, syncPlan, tipped, bounded, handoffEvidence, parseHandoffAnswer, withJevKey, parseVerdict, capped, resetLabel, HANDOFF_PROMPT, handoffMessage, withAttachments, endsOnQuestion, keepsEffort, benchGrade, benchReport, judgeFailure, contextFrom, readConfig, asSpent, cacheColor, cacheLabel, cacheClock, cacheSafe, cacheTtlOf, mostlyCached, isFollowUp, parseJevAnswer, parseJevKey, savedText, forkOutcome, setupNext, setupBack, setupCounter, dashboardLines, flashColor, handoffGlowStep, weighted, handoffLook, handoffPillSvg, isNewer, updatable, latestRelease, updateSnoozed, updateFailure, claudeCandidates, fxmindCandidates, pillCells, ghostPillSvg, noClaudeHint, brokenLauncher, compactTranscript, judgeGlowSvg, judgeGlowAt, judgeBrightnessAt, JUDGE_RISE_MS, JUDGE_FADE_MS, JUDGE_STEP_MS, JUDGE_PIECE_MS } from './effort'
 import { ART_COLUMNS, artFrame, artPixel, MOVING } from './art'
 import { MARK_SVG } from './brand-mark'
 import { setLanguage, tr } from './i18n'
@@ -4443,5 +4443,17 @@ describe('updatable', () => {
     expect(updatable('C:\\Users\\a\\AppData\\Roaming\\Claude\\rpm\\d2866f1c\\458a9471\\plugin_01Sx')).toBe(false)
     expect(updatable('C:\\Users\\a\\.claude\\plugins\\synced\\458a_d286\\fxmind')).toBe(false)
     expect(updatable('/home/a/src/fxmind/plugins/fxmind')).toBe(false)
+  })
+})
+
+describe('brokenLauncher', () => {
+  test('a claude.cmd pointing at a removed install', () => {
+    expect(brokenLauncher('The system cannot find the path specified.')).toBe(true)
+    expect(brokenLauncher('O sistema n\ufffdo pode encontrar o caminho especificado.')).toBe(true)
+    expect(brokenLauncher('O sistema não pode encontrar o caminho especificado.')).toBe(true)
+    expect(brokenLauncher("'node' is not recognized as an internal or external command,")).toBe(true)
+  })
+  test('a real failure of claude plugin is not', () => {
+    expect(brokenLauncher('✘ Failed to update plugin: marketplace not found')).toBe(false)
   })
 })

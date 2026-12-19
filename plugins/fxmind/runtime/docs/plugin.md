@@ -19,7 +19,7 @@ This repository is also a plugin marketplace. `plugins/fxmind/` is the bundle it
 - `scripts/runtime.js` — on first use copies `runtime/` to `~/.fxmind/plugin-data/runtime/<version>-<hash>` (or `FXMIND_PLUGIN_DATA`) and runs `npm ci` there (needs `registry.npmjs.org`, a few seconds). Later sessions start at once.
 - `.mcp.json` + `scripts/plugin-mcp.js` — the MCP server, from that runtime.
 - `claude-hooks.json` (named in `.claude-plugin/plugin.json`) + `scripts/plugin-hook.js` — `SessionStart` prepares the runtime; `UserPromptSubmit` preloads memory; `PreToolUse`/`PostToolUse` on edits run the task gates and memory drift.
-- `bin/fxmind` — the CLI on the Bash tool's PATH (`fxmind --project --agent claude -y`, `fxmind context`, `fxmind graph`...). Run from the plugin, the installer writes no Claude MCP entry and no Claude hooks into the project.
+- `cli/fxmind` — the CLI, put on the Bash tool's PATH by the SessionStart hook (not `bin/`: account plugins refuse it) (`fxmind --project --agent claude -y`, `fxmind context`, `fxmind graph`...). Run from the plugin, the installer writes no Claude MCP entry and no Claude hooks into the project.
 
 Nothing runs twice during a migration: the plugin's MCP stands down (lists no tools) while the project's `.mcp.json` registers `fxmind` on a local machine, and its hooks stand down while the project or `~/.claude/settings.json` still has fxmind's hooks. To move a machine to the plugin only: remove `fxmind` from the project's `.mcp.json`, remove fxmind's hooks from `settings.json`, then `npm rm -g fxmind`. `FXMIND_PLUGIN_MCP=1` / `FXMIND_PLUGIN_HOOKS=1` force the plugin's server / hooks.
 
@@ -87,3 +87,15 @@ Check it with `claude plugin validate plugins/fxmind` and `CLAUDE_CODE_ENABLE_FU
 ## Development
 
 Run `npm ci` then `npm test`. `scripts/plugin.test.js` validates manifests, skill sync, target selection and launcher behavior. Smoke-test a fresh session in Codex, Cursor and Claude before public marketplace publication. Public local-stdio plugin submission can require provider approval.
+
+## On a claude.ai account (chats, threads and every computer you sign in on)
+
+The same plugin can be uploaded to your claude.ai account, so it syncs to Claude Code wherever you sign in, threads
+included, with the hooks, the MCP and the mod running on your computer as in the local install.
+
+1. `npm run pack:account` builds `dist/fxmind-<version>.zip` (the plugin folder, `.claude-plugin/plugin.json` at its root).
+2. On claude.ai, in the Plugins page of your settings: Add > Upload a plugin. Uploading the same name again saves a new version.
+3. Remove the local install (`claude plugin uninstall fxmind@fxmind`), so only one copy loads.
+
+An account plugin does not update from GitHub (sync only reads private repos), and the in-app Update button cannot
+replace it: upload the ZIP of each release. The update banner stays away in that copy.
