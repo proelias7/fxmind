@@ -3171,6 +3171,11 @@ export function claudeCandidates(home: string | undefined): string[] {
 }
 // What the engine says when a command cannot be started at all, as opposed to one that ran and failed.
 const NOT_STARTED = /ENOENT|not found or is in an unsafe location|failed to start/i
+/** What cmd.exe says when a launcher (a stale npm `claude.cmd`) points at a path or program that is not there, in
+ * English and Portuguese; the Portuguese one often arrives in the console code page, so its accents are not matched. */
+export function brokenLauncher(output: string): boolean {
+  return /cannot find the path specified|is not recognized as an internal or external command|n.o pode encontrar o caminho especificado|n.o . reconhecido como um comando interno/i.test(output)
+}
 /** For a `claude` that would not start: what to install, in the person's own shell; undefined for any other error. */
 export function noClaudeHint(error: string, home: string | undefined): string | undefined {
   if (!NOT_STARTED.test(error)) return undefined
@@ -3181,9 +3186,17 @@ const homeDir = async ($: EngineInterface) => ((await envUserProfile($)) ?? (awa
 /** `claude <args>`, from the next place it may be when one will not start. */
 async function runClaude($: EngineInterface, args: string[], opts: Parameters<EngineInterface['process']['run']>[1]) {
   let last: unknown
-  for (const bin of claudeCandidates(await homeDir($))) {
+  const bins = claudeCandidates(await homeDir($))
+  for (const [i, bin] of bins.entries()) {
     try {
-      return await $.process.run([bin, ...args], opts)
+      const r = await $.process.run([bin, ...args], opts)
+      // A `claude.cmd` left by an old npm install whose target is gone starts, then cmd says the path does not exist:
+      // that is a missing CLI too, so the next place is tried.
+      if (r.exitCode !== 0 && i < bins.length - 1 && brokenLauncher(`${r.stderr}\n${r.stdout}`)) {
+        last = new Error(updateFailure(r.stderr || r.stdout))
+        continue
+      }
+      return r
     } catch (error) {
       last = error
       if (!NOT_STARTED.test(String(error))) throw error
