@@ -1,0 +1,34 @@
+# Mantém o marketplace privado da organização (proelias7/fxmind-marketplace) apontando para o último main.
+# O claude.ai só sincroniza marketplaces privados, e sincroniza a cada push no branch padrão dele: este job faz
+# esse push sempre que o plugin muda aqui, e as threads/chats recebem a versão nova sozinhas.
+# Precisa do secret ORG_MARKETPLACE_TOKEN (token fine-grained com Contents: read/write no fxmind-marketplace).
+name: org-marketplace
+on:
+  push:
+    branches: [main]
+    paths: ['plugins/fxmind/**', '.claude-plugin/marketplace.json']
+  workflow_dispatch:
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Escreve o marketplace com o commit atual
+        env:
+          TOKEN: ${{ secrets.ORG_MARKETPLACE_TOKEN }}
+          REPO: ${{ vars.ORG_MARKETPLACE_REPO || 'proelias7/fxmind-marketplace' }}
+        run: |
+          if [ -z "$TOKEN" ]; then echo "::warning::ORG_MARKETPLACE_TOKEN não configurado; nada a fazer"; exit 0; fi
+          version=$(jq -r .version plugins/fxmind/.claude-plugin/plugin.json)
+          git clone -q "https://x-access-token:${TOKEN}@github.com/${REPO}.git" mk
+          mkdir -p mk/.claude-plugin
+          jq --arg sha "$GITHUB_SHA" --arg v "$version" \
+            '.plugins[0].source.sha = $sha | .plugins[0].version = $v' \
+            org-marketplace/marketplace.json > mk/.claude-plugin/marketplace.json
+          cd mk
+          git config user.name "fxmind-bot"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && { echo "sem mudança"; exit 0; }
+          git commit -qm "fxmind ${version} (${GITHUB_SHA::7})"
+          git push -q origin HEAD
