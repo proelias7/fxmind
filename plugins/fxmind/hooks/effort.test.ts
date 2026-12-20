@@ -4304,6 +4304,33 @@ describe('prompt in a cold chat', () => {
     expect(submitted).toEqual(['fix the login'])
   })
 
+  test('a project thread or Remote Control: no box to hold it in, so the chat is compacted, then the message goes in', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
+    const { ran, submitted, filled } = coldEngine(on)
+    const mocked = mock.clock(on)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await $.command.run({ command: 'fxmind-effort', args: 'cold' })
+    for (const kind of ['projects-relay', 'bridge'] as const) {
+      ran.length = 0
+      submitted.length = 0
+      await $.command.run({ command: 'fxmind-effort', args: 'cold' })
+      const first = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind } })
+      expect(String((first as { drop?: string }).drop)).toContain('compacting first')
+      await mocked.advance(10)
+      expect(ran).toContain('compact')
+      expect(submitted).toEqual(['fix the login'])
+    }
+    expect(filled).toEqual([])
+  })
+
+  test('a task notification on a cold chat is not held', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
+    const { ran, submitted } = coldEngine(on)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await $.command.run({ command: 'fxmind-effort', args: 'cold' })
+    await $.prompt.submit({ text: 'task done', wait: false, origin: { kind: 'task-notification' } })
+    expect(ran).not.toContain('compact')
+    expect(submitted).toEqual(['task done'])
+  })
+
   test('off: a cold chat takes the prompt as before', { options: { coldPrompt: 'off' } } as never, async ($, on) => {
     const { submitted } = coldEngine(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)

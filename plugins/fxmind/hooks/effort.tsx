@@ -1333,11 +1333,22 @@ let coldHeld: string | null = null
 
 /** Whether a prompt typed now meets a cold cache on a chat big enough to matter: the band's test, without its ✕. */
 async function coldNow($: EngineInterface): Promise<boolean> {
-  if ((await read($, cacheLeft)) !== 0 || (await read($, isCompacting))) return false
+  if (await read($, isCompacting)) return false
+  // A thread's message can wake a session whose process just started (a cloud container brought back): the 15 s tick
+  // has not run yet, so the countdown and the context size are read here, not taken from the last tick.
+  await restoreCache($).catch(() => undefined)
+  if (!lastContext) await checkSwamp($).catch(() => undefined)
+  const expired = cacheExpires !== 0 && cacheExpires <= (await $.clock.now())
+  if (!expired && (await read($, cacheLeft)) !== 0) return false
   if (coldForced) return true
   const tokens = lastContext?.tokens
   return tokens !== undefined && tokens >= coldMinTokens()
 }
+
+/** Prompts the person sends from somewhere other than this app's own prompt box: a project thread, Remote Control,
+ * the SDK, a Slack or channel relay. There is no box to hold them in, so a cold chat is compacted first. */
+export const REMOTE_PROMPT_KINDS = ['bridge', 'sdk', 'projects-relay', 'channel', 'slack-ping', 'coordinator', 'peer', 'peer-send-message', 'scheduled-trigger'] as const
+const isRemotePrompt = (kind: string) => (REMOTE_PROMPT_KINDS as readonly string[]).includes(kind)
 
 /**
  * Holds back a prompt typed into a cold chat, per config.coldPrompt. block: it stays in the prompt box, and the same
@@ -1348,10 +1359,19 @@ export async function coldGuard(
   $: EngineInterface,
   e: { text: string; origin: { kind: string }; turnId?: string; attachments?: readonly unknown[] },
 ): Promise<{ drop: string } | undefined> {
-  if (config.coldPrompt === 'off' || e.origin.kind !== 'composer' || e.turnId !== undefined) return undefined
+  if (config.coldPrompt === 'off' || e.turnId !== undefined) return undefined
+  const remote = isRemotePrompt(e.origin.kind)
+  if (e.origin.kind !== 'composer' && !remote) return undefined
   // Held and put back in the box, so only the person's own words: attached <system-reminder> blocks stay out of it.
   const text = stripReminders(e.text)
   if (!text || text.startsWith('/')) return undefined
+  if (remote) {
+    // No prompt box to hold it in (a project thread, Remote Control): the chat is compacted, then the message goes in
+    // as it came. With attachments it goes in as is, since a resend carries the text alone.
+    if (e.attachments?.length || !(await coldNow($))) return undefined
+    $.clock.after(0, () => void compactThenSend($, text, true))
+    return { drop: tr('fxmind: the chat went cold, compacting first; the message is sent right after') }
+  }
   if (!(await coldNow($))) {
     coldHeld = null
     return undefined
@@ -1370,11 +1390,12 @@ export async function coldGuard(
   return { drop: tr('fxmind: the chat went cold, prompt held. Compact or hand off first, or send it again to send as is') }
 }
 
-async function compactThenSend($: EngineInterface, text: string) {
+async function compactThenSend($: EngineInterface, text: string, remote = false) {
   await compactCold($)
   // compactCold clears the countdown once /compact landed; while it still reads cold, the compact failed (its toast
-  // says why) and the prompt goes back in the box instead of being sent over the cold chat.
-  if ((await read($, cacheLeft)) === 0) {
+  // says why) and the prompt goes back in the box instead of being sent over the cold chat. A remote message has no
+  // box to go back to: it is sent anyway, so it is never lost.
+  if (!remote && (await read($, cacheLeft)) === 0) {
     coldHeld = text
     await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
     return
