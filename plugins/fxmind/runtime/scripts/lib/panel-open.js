@@ -7,13 +7,15 @@ const { setTimeout: delay } = require("node:timers/promises");
 const { isPanelUp, resolvePanelPort, attachWorkspace, openBrowser, DEFAULT_PORT } = require("../serve");
 
 function parseOpenArgs(argv = []) {
-  const out = { root: process.cwd(), port: DEFAULT_PORT, open: true };
+  const out = { root: process.cwd(), port: DEFAULT_PORT, open: true, page: "/" };
   for (let i = 0; i < argv.length; i += 1) {
     const flag = argv[i];
     if (flag === "--cwd" && argv[i+1]) out.root = argv[++i];
     else if (flag === "--port" && argv[i+1]) out.port = Number(argv[++i]);
     else if (flag === "--no-open") out.open = false;
     else if (flag === "--open") out.open = true;
+    // Which screen the browser opens on: the chat mod's gear opens Configurações directly.
+    else if (flag === "--page" && argv[i+1]) out.page = "/" + String(argv[++i]).replace(/[^a-z-]/gi, "");
     else throw new Error("Argumento desconhecido: " + flag);
   }
   if (!Number.isInteger(out.port) || out.port < 1024 || out.port > 65535) throw new Error("Porta inválida");
@@ -65,7 +67,7 @@ async function openPanel(argv = [], dependencies = {}) {
   if (!attached || !attached.workspaceRoot) {
     throw new Error("Painel respondeu, mas não foi possível selecionar o projeto.");
   }
-  if (opts.open) launchBrowser(opts.port, "/");
+  if (opts.open) launchBrowser(opts.port, opts.page);
   return { ok: true, started, port: opts.port, root: attached.workspaceRoot };
 }
 

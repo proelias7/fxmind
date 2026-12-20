@@ -9,6 +9,7 @@ const state = {
   orchestration: null, orchestrationDraft: null, active: null, history: [],
   agent: null, agentDraft: null, subagents: null, subagentDraft: null, subInstall: false,
   providers: [], providerDraft: {}, clis: [], models: {}, saving: false,
+  mod: null, modDraft: null, modKey: '',
   scope: 'project', scopeSaved: 'project',
   graphMode: 'memories', graph: null, graphError: null, graphLoading: false,
   graphProjectId: null, graphLoadedMode: null, graphSearch: '', loaded: false,
@@ -145,6 +146,59 @@ function orchestration() {
 }
 
 // Settings: one flat page. Every change is saved from the single save bar.
+// The chat mod's defaults: what it uses while a setting was never saved.
+const MOD_DEFAULTS = {
+  judge:'auto', effortBias:'0', effortFloor:'low', effortCeiling:'max', helpers:'off', modelAuto:'off', compactWith:'haiku',
+  refine:'auto', refineWith:'haiku', refineClear:'on', refineSend:'send', handoffSkill:'', handoffAfter:'continue',
+  handoffButton:'advised', swampAt:'70', coldPrompt:'compact', coldAt:'100', hide:'reason', layout:'default',
+  theme:'mint', appearance:'auto', language:'en', projectSetup:'ask',
+};
+const modEfforts = ['low','medium','high','xhigh','max'].map(v => ({value:v, label:{low:'Baixo',medium:'Médio',high:'Alto',xhigh:'Muito alto',max:'Máximo'}[v]}));
+const pairs = list => list.map(([value,label]) => ({value,label}));
+// The chat mod: everyday choices stay in its own panel; the rest is set here.
+function modSettings(group) {
+  const m = state.modDraft;
+  if (!m) return '';
+  const v = name => m[name] ?? MOD_DEFAULTS[name];
+  const hidden = v('hide').split(',').filter(Boolean);
+  const show = (title, part) => switchField(title, !hidden.includes(part), 'mod.show.'+part);
+  const sel = (title, name, list) => selectField(title, v(name), 'mod.'+name, list);
+  return group('Chat · Esforço','<div class="fields">'
+      +sel('Esforço mínimo','effortFloor',modEfforts)
+      +sel('Esforço máximo','effortCeiling',modEfforts)
+      +'</div>'+switchField('Ajustar esforço dos subagentes também',v('helpers')==='on','mod.helpers'))
+    +group('Chat · Juiz','<div class="fields">'
+      +sel('Quem escolhe','judge',pairs([['auto','Haiku + Jev (se tiver chave)'],['haiku','Só Haiku'],['jev','Jev (TypeSafe)']]))
+      +textField('Chave TypeSafe', state.modKey, 'mod.key', {type:'password', placeholder: state.mod?.hasKey ? 'Chave salva. Cole para trocar' : 'Cole a chave'})
+      +'</div>')
+    +group('Chat · Refinador e compactação','<div class="fields">'
+      +sel('Modelo do refinador','refineWith',pairs([['haiku','Haiku 5.5'],['sonnet','Sonnet 5.5'],['opus','Opus 5.5'],['session','Modelo do chat']]))
+      +sel('Depois de refinar','refineSend',pairs([['send','Enviar direto'],['fill','Revisar antes']]))
+      +sel('Limpar o campo','refineClear',pairs([['on','Sim'],['off','Não']]))
+      +sel('Compactar com','compactWith',pairs([['haiku','Haiku 5.5'],['session','Modelo do chat']]))
+      +'</div>')
+    +group('Chat · Handoff e alertas','<div class="fields">'
+      +textField('Skill do handoff', v('handoffSkill'), 'mod.handoffSkill', {placeholder:'fxmind (embutida)'})
+      +sel('Depois do handoff','handoffAfter',pairs([['continue','Continuar sozinho'],['confirm','Perguntar antes'],['copy','Só copiar']]))
+      +sel('Botão de handoff','handoffButton',pairs([['advised','Quando recomendado'],['always','Sempre']]))
+      +sel('Alertar contexto em','swampAt',[10,20,30,40,50,60,70,80].map(n=>({value:String(n),label:n+'%'})))
+      +sel('Chat frio','coldPrompt',pairs([['off','Enviar mesmo assim'],['block','Bloquear'],['compact','Compactar e reenviar']]))
+      +sel('Frio a partir de','coldAt',[50,100,150,200,300,400].map(n=>({value:String(n),label:n+'k tokens'})))
+      +'</div><div class="switches">'
+      +show('Alerta de contexto cheio','swamp')+show('Alerta de limite de uso','hot')+show('Alerta de cache frio','cold')
+      +'</div>')
+    +group('Chat · Aparência','<div class="fields">'
+      +sel('Visual','layout',pairs([['default','Painel'],['minimal','Mínimo']]))
+      +sel('Aparência','appearance',pairs([['auto','Igual ao Claude Code'],['dark','Escuro'],['light','Claro']]))
+      +sel('Tema','theme',pairs([['mint','fxmind'],['violet','Violeta'],['orange','Laranja Claude'],['rose','Cerejeira']]))
+      +sel('Idioma','language',pairs([['pt-BR','Português (Brasil)'],['en','English']]))
+      +'</div><div class="switches">'
+      +show('Timer do cache','timer')+show('Linha do juiz','reason')
+      +'</div>')
+    +group('Chat · Projetos','<div class="fields">'
+      +sel('Repositório sem memória','projectSetup',pairs([['ask','Oferecer instalação'],['auto','Instalar sozinho'],['off','Não fazer nada']]))
+      +'</div>');
+}
 function settings() {
   const a = state.agentDraft, subs = state.subagentDraft?.subagents || [];
   const group = (title, body) => '<section class="set"><h2>'+esc(title)+'</h2><div class="set-body">'+body+'</div></section>';
@@ -174,7 +228,7 @@ function settings() {
         +textField('',d.baseURL ?? p.baseURL ?? '','provider.'+p.id+'.baseURL',{placeholder:'URL base',aria:'URL base de '+name})
         +textField('',d.apiKey ?? '','provider.'+p.id+'.apiKey',{type:'password',placeholder:p.configured?'Chave configurada':'Chave de API',aria:'Chave de API de '+name})+'</div>';
     }).join('')) : '';
-  const body = agent + subagents + providers;
+  const body = modSettings(group) + agent + subagents + providers;
   return '<div class="page"><header class="page-head"><h1>Configurações</h1></header>'+(body || stateMessage('Configurações indisponíveis'))+'</div>';
 }
 
@@ -210,12 +264,13 @@ function dirty() {
     orchestration: Boolean(state.orchestrationDraft) && (!same(state.orchestrationDraft, state.orchestration?.config) || state.scope !== state.scopeSaved),
     agent: Boolean(state.agentDraft) && !same(state.agentDraft, state.agent),
     subagents: Boolean(state.subagentDraft) && (!same(state.subagentDraft, state.subagents) || state.subInstall),
+    mod: Boolean(state.modDraft) && (!same(state.modDraft, state.mod?.settings) || Boolean(state.modKey.trim())),
     providers,
   };
 }
 function syncSavebar() {
   const d = dirty();
-  $('#savebar').hidden = !(d.orchestration || d.agent || d.subagents || d.providers.length);
+  $('#savebar').hidden = !(d.orchestration || d.agent || d.subagents || d.mod || d.providers.length);
 }
 
 function render() {
@@ -265,13 +320,14 @@ function setData(key, data) {
   else if (key === 'subagents') { state.subagents = data; state.subagentDraft = clone(data); state.subInstall = false; }
   else if (key === 'providers') { state.providers = data.providers || []; state.providerDraft = {}; }
   else if (key === 'scan') state.clis = data.clis || [];
+  else if (key === 'mod') { state.mod = data; state.modDraft = clone(data.settings || {}); state.modKey = ''; }
   else state[key] = data;
 }
 async function load() {
   const endpoints = [
     ['health','/health'],['workspace','/workspace'],['orchestration','/orchestration/config'],
     ['active','/orchestration/active'],['history','/orchestration/history'],
-    ['agent','/settings/agent'],['subagents','/settings/subagents'],['providers','/settings/providers'],['scan','/cli/scan'],
+    ['agent','/settings/agent'],['subagents','/settings/subagents'],['providers','/settings/providers'],['scan','/cli/scan'],['mod','/settings/mod'],
   ];
   const result = await Promise.allSettled(endpoints.map(([key,path]) => api(path).then(data => ({key,data}))));
   const failures = [];
@@ -328,6 +384,14 @@ function updateDraft(field, value) {
     }
   } else if (parts[0] === 'provider') {
     (state.providerDraft[parts[1]] ||= {})[parts[2]] = value;
+  } else if (parts[0] === 'mod' && state.modDraft) {
+    const m = state.modDraft;
+    if (parts[1] === 'key') state.modKey = value;
+    else if (parts[1] === 'helpers') m.helpers = value ? 'on' : 'off';
+    else if (parts[1] === 'show') {
+      const hidden = (m.hide ?? MOD_DEFAULTS.hide).split(',').filter(Boolean).filter(p => p !== parts[2]);
+      m.hide = (value ? hidden : [...hidden, parts[2]]).join(',');
+    } else m[parts[1]] = String(value);
   } else if (parts[0] === 'scope') state.scope = value;
   syncSavebar();
 }
@@ -345,6 +409,12 @@ async function save() {
       const a = state.agentDraft;
       await api('/settings/agent','PUT',{ mode:a.mode, cliId:a.cliId, model:a.model, effort:a.effort, taskMode:a.taskMode, accessMode:a.accessMode, judge:a.judge });
       setData('agent', await api('/settings/agent'));
+    }
+    if (d.mod) {
+      const changed = {};
+      for (const [k, val] of Object.entries(state.modDraft)) if (val !== state.mod?.settings?.[k]) changed[k] = val;
+      await api('/settings/mod','PUT',{settings:changed, ...(state.modKey.trim() ? {key:state.modKey.trim()} : {})});
+      setData('mod', await api('/settings/mod'));
     }
     if (d.subagents) {
       const map = {};
@@ -366,6 +436,7 @@ function discard() {
   state.orchestrationDraft = clone(state.orchestration?.config || {});
   state.agentDraft = clone(state.agent);
   state.subagentDraft = clone(state.subagents);
+  state.modDraft = clone(state.mod?.settings || {}); state.modKey = '';
   state.subInstall = false; state.providerDraft = {}; state.scope = state.scopeSaved;
   render();
 }

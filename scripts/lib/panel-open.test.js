@@ -43,6 +43,15 @@ describe("panel-open starts the dashboard before launching a browser",()=>{
     assert.equal(result.started,true);
     assert.deepEqual(events,["spawn","attach","browser"]);
   });
+  it("opens the screen named by --page",async()=>{
+    const events=[];
+    await openPanel(["--cwd",os.tmpdir(),"--port","3862","--page","settings"],{
+      healthy:async()=>true,
+      attach:async(_,root)=>({workspaceRoot:root}),
+      browser:(port,url)=>events.push(url),
+    });
+    assert.deepEqual(events,["/settings"]);
+  });
   it("does not open a dead link on error or failed workspace attachment",async()=>{
     let calls=0;
     await assert.rejects(openPanel(["--cwd",os.tmpdir()],{
