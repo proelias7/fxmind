@@ -26,14 +26,14 @@ const path = require("path");
 const zlib = require("zlib");
 const { spawn } = require("child_process");
 
-const VERSION = "0.1.3";
+const VERSION = "0.1.4";
 const RELEASE_URL = `https://github.com/proelias7/fxpilot/releases/download/v${VERSION}/`;
 const BUILD = {
   archive: `fxpilot-v${VERSION}-windows-x64.zip`,
-  archiveSHA: "e0e5701456034359b44831a557475fc3f046a6e416735c650d5624677e02461c",
+  archiveSHA: "74df4fdebe4d65499599db7bbdc59eca165dda18e4a5d573970178aa5cdab67f",
   files: {
-    "fxpilot.exe": "fb1bdbc7b7e702043d7d071c3752ad6782b15ab515560ac066cc74ce09e7d37a",
-    "fxpilot-ui.exe": "5577120fe9a95b013836e8df7bebad21ffd47f30fc9fb07f7c7b9e9864a014f0",
+    "fxpilot.exe": "683c78bdd4fee614623ac8f82217dbb2e28e5e2406d4d298f026db914cd53b30",
+    "fxpilot-ui.exe": "b4e91dddee54d4a367573935a254fdc67d8ea0128dd1f2dc8adbf61204c24dbc",
   },
 };
 const MAX_ARCHIVE_BYTES = 64 << 20;
