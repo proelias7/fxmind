@@ -1368,9 +1368,11 @@ export async function coldGuard(
   if (remote) {
     // No prompt box to hold it in (a project thread, Remote Control): the chat is compacted, then the message goes in
     // as it came. With attachments it goes in as is, since a resend carries the text alone.
-    if (e.attachments?.length || !(await coldNow($))) return undefined
-    $.clock.after(0, () => void compactThenSend($, text, true))
-    return { drop: tr('fxmind: the chat went cold, compacting first; the message is sent right after') }
+    if (!(await coldNow($))) return undefined
+    // Compacted here and let through: a dropped message waited on a /compact queued for an idle the thread never
+    // reached, and the card stayed on "Compacting" (attachments go through as well, since nothing is resent).
+    await compactInline($)
+    return undefined
   }
   if (!(await coldNow($))) {
     coldHeld = null
@@ -1390,12 +1392,11 @@ export async function coldGuard(
   return { drop: tr('fxmind: the chat went cold, prompt held. Compact or hand off first, or send it again to send as is') }
 }
 
-async function compactThenSend($: EngineInterface, text: string, remote = false) {
+async function compactThenSend($: EngineInterface, text: string) {
   await compactCold($)
   // compactCold clears the countdown once /compact landed; while it still reads cold, the compact failed (its toast
-  // says why) and the prompt goes back in the box instead of being sent over the cold chat. A remote message has no
-  // box to go back to: it is sent anyway, so it is never lost.
-  if (!remote && (await read($, cacheLeft)) === 0) {
+  // says why) and the prompt goes back in the box instead of being sent over the cold chat.
+  if ((await read($, cacheLeft)) === 0) {
     coldHeld = text
     await $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined)
     return
@@ -1678,6 +1679,47 @@ async function cacheTouched($: EngineInterface, usage: unknown) {
  * Compacts the conversation from the footer once the cache has gone cold: the next message would write the whole
  * context to the cache again, so a summary makes it small first. The countdown hides until the next response.
  */
+/** How long a compaction may take before fxmind gives up on it: the card never stays on "Compacting" for good. */
+export const COMPACT_TIMEOUT_MS = 180_000
+/** The work, or a rejection once COMPACT_TIMEOUT_MS has passed. */
+function withCompactTimeout<T>($: EngineInterface, work: Promise<T>, ms = COMPACT_TIMEOUT_MS): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let done = false
+    $.clock.after(ms, () => {
+      if (!done) reject(new Error('timed out'))
+    })
+    work.then(v => { done = true; resolve(v) }, err => { done = true; reject(err) })
+  })
+}
+
+/**
+ * A cold chat reached from a project thread or Remote Control: compacted in place, before the message goes on, with
+ * $.session.compact (between turns, so nothing is queued behind a /compact that the thread never lets run). The
+ * message is never held: when the compact is refused or takes too long, it goes on over the cold chat.
+ */
+async function compactInline($: EngineInterface): Promise<void> {
+  if (await read($, isCompacting)) return
+  await update($, isCompacting, () => true)
+  await setHandoffCard($, 'compacting', false)
+  let compacted = false
+  try {
+    const r = (await withCompactTimeout($, Promise.resolve($.session.compact({})), 90_000)) as { skip?: string } | undefined
+    if (!r?.skip) {
+      cacheExpires = 0
+      await rememberCache($)
+      await update($, cacheLeft, () => null)
+      compacted = true
+    }
+  } catch (error) {
+    void proof($, `inline compact failed: ${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    await update($, isCompacting, () => false)
+    if (compacted) await setHandoffCard($, 'compacted', false)
+    else await update($, handoffCard, card => (card?.kind === 'compacting' ? null : card))
+    $.ui.invalidate('ui.render')
+  }
+}
+
 async function compactCold($: EngineInterface, note = '') {
   if (await read($, isCompacting)) return
   await update($, compactAsk, () => false)
@@ -1688,7 +1730,7 @@ async function compactCold($: EngineInterface, note = '') {
     // The app's own /compact, run as if typed: nothing lands in the prompt box, nothing to send. It waits for the
     // session to be idle, where a direct $.session.compact() is refused whenever the app counts a turn as running.
     // A note goes after /compact as the app's own instructions for the summary.
-    await $.command.run({ command: 'compact', args: note.trim() })
+    await withCompactTimeout($, Promise.resolve($.command.run({ command: 'compact', args: note.trim() })))
     cacheExpires = 0
     await rememberCache($)
     await update($, cacheLeft, () => null)

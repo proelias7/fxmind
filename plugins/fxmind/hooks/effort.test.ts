@@ -4304,22 +4304,36 @@ describe('prompt in a cold chat', () => {
     expect(submitted).toEqual(['fix the login'])
   })
 
-  test('a project thread or Remote Control: no box to hold it in, so the chat is compacted, then the message goes in', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
+  test('a project thread or Remote Control: compacted in place, then the message goes on (never dropped)', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
     const { ran, submitted, filled } = coldEngine(on)
-    const mocked = mock.clock(on)
+    let compacts = 0
+    on('session.compact', () => {
+      compacts++
+      return { messages: [] } as never
+    })
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
-    await $.command.run({ command: 'fxmind-effort', args: 'cold' })
     for (const kind of ['projects-relay', 'bridge'] as const) {
-      ran.length = 0
       submitted.length = 0
       await $.command.run({ command: 'fxmind-effort', args: 'cold' })
-      const first = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind } })
-      expect(String((first as { drop?: string }).drop)).toContain('compacting first')
-      await mocked.advance(10)
-      expect(ran).toContain('compact')
+      const r = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind } })
+      expect((r as { drop?: string }).drop).toBeUndefined()
       expect(submitted).toEqual(['fix the login'])
     }
+    expect(compacts).toBe(2)
+    expect(ran).not.toContain('compact')
     expect(filled).toEqual([])
+  })
+
+  test('a thread whose compact is refused: the message still goes on and the card clears', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
+    const { submitted } = coldEngine(on)
+    on('session.compact', () => {
+      throw new Error('a turn is running')
+    })
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await $.command.run({ command: 'fxmind-effort', args: 'cold' })
+    const r = await $.prompt.submit({ text: 'oi', wait: false, origin: { kind: 'projects-relay' } })
+    expect((r as { drop?: string }).drop).toBeUndefined()
+    expect(submitted).toEqual(['oi'])
   })
 
   test('a task notification on a cold chat is not held', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
