@@ -720,5 +720,13 @@
    ],
    "type": "object"
   }
+ },
+ {
+  "name": "ui_open",
+  "description": "Abre a interface do fxpilot (janela com estado, logs e o jogo acoplado) e confirma que o processo da janela está rodando. Use quando o usuário pedir para abrir ou rodar o fxpilot: env_control só inicia banco, servidor e client, não abre a interface. Falha se a janela não abrir.",
+  "inputSchema": {
+   "properties": {},
+   "type": "object"
+  }
  }
 ]
