@@ -1341,9 +1341,14 @@ async function coldNow($: EngineInterface): Promise<boolean> {
   const expired = cacheExpires !== 0 && cacheExpires <= (await $.clock.now())
   if (!expired && (await read($, cacheLeft)) !== 0) return false
   if (coldForced) return true
-  const tokens = lastContext?.tokens
-  return tokens !== undefined && tokens >= coldMinTokens()
+  // A chat resumed in a new process (a thread's container woke up) has no usage figures until its first request: the
+  // size the app reported at the resume stands in for them.
+  const tokens = Math.max(lastContext?.tokens ?? 0, resumedTokens)
+  return tokens > 0 && tokens >= coldMinTokens()
 }
+
+/** The context's size the app reported when the chat was resumed (classic SessionStart), until a response or a compact. */
+let resumedTokens = 0
 
 /** Prompts the person sends from somewhere other than this app's own prompt box: a project thread, Remote Control,
  * the SDK, a Slack or channel relay. There is no box to hold them in, so a cold chat is compacted first. */
@@ -1717,6 +1722,7 @@ async function cacheTouched($: EngineInterface, usage: unknown) {
   // When the response does not say, the cache tells by itself: read back after more than 5 minutes means 1 hour.
   const ttl = cacheTtlOf(usage) ?? (lastResponseAt !== undefined && now - lastResponseAt > CACHE_TTL['5m'] && mostlyCached(usage) ? '1h' : undefined)
   lastResponseAt = now
+  resumedTokens = 0
   coldForced = false
   // A reply that wrote only a short 5-minute tail still reads the rest from the 1-hour cache: once 1h is seen, a
   // 5m reading never pulls the countdown back down (that showed "Cold" while the cache was warm).
@@ -1761,6 +1767,7 @@ async function compactInline($: EngineInterface): Promise<void> {
     const r = (await withCompactTimeout($, Promise.resolve($.session.compact({})), 90_000)) as { skip?: string } | undefined
     if (!r?.skip) {
       cacheExpires = 0
+      resumedTokens = 0
       await rememberCache($)
       await update($, cacheLeft, () => null)
       compacted = true
@@ -1787,6 +1794,7 @@ async function compactCold($: EngineInterface, note = '') {
     // A note goes after /compact as the app's own instructions for the summary.
     await withCompactTimeout($, Promise.resolve($.command.run({ command: 'compact', args: note.trim() })))
     cacheExpires = 0
+    resumedTokens = 0
     await rememberCache($)
     await update($, cacheLeft, () => null)
     compacted = true
@@ -4423,8 +4431,9 @@ export const register: Register = (on, options) => {
   // likely lapsed: the countdown starts from there.
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
-    const r = e as { source?: string; seconds_since_last_response?: number; prompt_cache_likely_expired?: boolean }
+    const r = e as { source?: string; seconds_since_last_response?: number; prompt_cache_likely_expired?: boolean; context_tokens?: number }
     classicStart = { at: Date.now(), said: `${r.source ?? '?'}, ${r.seconds_since_last_response ?? '?'}s since reply, expired ${r.prompt_cache_likely_expired ?? '?'}` }
+    if ((r.source === 'resume' || r.source === 'fork') && typeof r.context_tokens === 'number') resumedTokens = r.context_tokens
     if ((r.source === 'resume' || r.source === 'fork') && typeof r.seconds_since_last_response === 'number' && cacheExpires === 0) {
       const now = await $.clock.now()
       lastResponseAt = now - r.seconds_since_last_response * 1000
