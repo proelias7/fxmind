@@ -1392,6 +1392,61 @@ export async function coldGuard(
   return { drop: tr('fxmind: the chat went cold, prompt held. Compact or hand off first, or send it again to send as is') }
 }
 
+/** Messages that came while a handoff or a compact was under way, from a project thread or Remote Control (no prompt
+ * box to hold them in): the handoff carries them into the fresh chat, or they are sent once the work is over. */
+let heldWhileBusy: string[] = []
+// Since when the handoff or the compact has been under way: past BUSY_HOLD_MS a stuck one holds nothing more.
+let busySince = 0
+export const BUSY_HOLD_MS = 5 * 60_000
+
+async function busyNow($: EngineInterface): Promise<boolean> {
+  const busy = (await read($, isCompacting)) || (await read($, handoffStage)) !== null
+  const now = await $.clock.now()
+  if (!busy) {
+    busySince = 0
+    return false
+  }
+  if (!busySince) busySince = now
+  return now - busySince < BUSY_HOLD_MS
+}
+
+/**
+ * Holds a message the person sends while a handoff is written or the chat is compacted: it would otherwise be answered
+ * in the old chat, and the handoff or the compact would then drop that answer. Typed in the box, it goes back in the box;
+ * from a thread or Remote Control it waits and goes in once the work is over (in the handoff's first message).
+ */
+export async function busyGuard(
+  $: EngineInterface,
+  e: { text: string; origin: { kind: string }; turnId?: string },
+): Promise<{ drop: string } | undefined> {
+  if (e.turnId !== undefined) return undefined
+  const remote = isRemotePrompt(e.origin.kind)
+  if (e.origin.kind !== 'composer' && !remote) return undefined
+  const text = stripReminders(e.text)
+  if (!text || text.startsWith('/')) return undefined
+  if (!(await busyNow($))) return undefined
+  if (remote) {
+    heldWhileBusy.push(text)
+    return { drop: tr('fxmind: a handoff or compact is under way; the message is sent right after') }
+  }
+  $.clock.after(0, () => void $.prompt.fill({ text, mode: 'replace' }).catch(() => undefined))
+  return { drop: tr('fxmind: a handoff or compact is under way; send it again once it is done') }
+}
+
+/** The held messages, for the handoff's first message: taken, so they are not sent again. */
+function takeHeld(): string[] {
+  const taken = heldWhileBusy
+  heldWhileBusy = []
+  return taken
+}
+
+/** From the session's timer: held messages go in once nothing is under way any more (a compact, a copied or failed handoff). */
+async function flushHeld($: EngineInterface) {
+  if (!heldWhileBusy.length || handoffDriving || (await busyNow($))) return
+  const text = takeHeld().join('\n\n')
+  await $.prompt.submit({ text, asUser: true }).catch(() => undefined)
+}
+
 async function compactThenSend($: EngineInterface, text: string) {
   await compactCold($)
   // compactCold clears the countdown once /compact landed; while it still reads cold, the compact failed (its toast
@@ -2004,7 +2059,9 @@ export async function finishHandoff($: EngineInterface) {
     await $.command.run({ command: 'clear', args: '' })
     // Under the first reply of the cleared chat, gone with the one after it.
     await setHandoffCard($, 'done', handoffFull)
-    await $.prompt.submit({ text: handoffMessage(text, handoffThen, handoffFull ? config.handoffSkill : undefined) })
+    const held = takeHeld()
+    const carried = held.length ? `\n\nWhat I sent while the handoff was being written (answer it now):\n\n${held.join('\n\n')}` : ''
+    await $.prompt.submit({ text: handoffMessage(text, handoffThen, handoffFull ? config.handoffSkill : undefined) + carried })
   } catch (error) {
     await update($, handoffCard, () => null)
     $.ui.toast(tr(`fxmind: handoff failed: ${(error instanceof Error ? error.message : String(error)).slice(0, 140)}`))
@@ -3146,7 +3203,7 @@ function startTimers($: EngineInterface, from: 'start' | 'draw') {
         }
       })
     void writeRenderLog($).catch(() => undefined)
-    void finishHandoff($).catch(() => undefined)
+    void finishHandoff($).then(() => flushHeld($)).catch(() => undefined)
   })
 }
 
@@ -4563,6 +4620,9 @@ Saved to ${out}.md and .json` }
     // The prompt refiner goes first (./refine): a demand to build is held back, clarified and rewritten.
     const held = await refineSubmit($, e)
     if (held) return held
+    // A message sent while a handoff is written or the chat compacted: held until that is over.
+    const busy = await busyGuard($, e)
+    if (busy) return busy
     // A prompt typed into a cold chat: held back, or the chat compacted first (Settings → Handoff & alerts).
     const cold = await coldGuard($, e)
     if (cold) return cold

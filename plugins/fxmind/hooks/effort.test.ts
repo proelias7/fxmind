@@ -4336,6 +4336,21 @@ describe('prompt in a cold chat', () => {
     expect(submitted).toEqual(['oi'])
   })
 
+  test('a message sent during a handoff is held: from the box it goes back in the box, from a thread it waits', { options: { coldPrompt: 'off' } } as never, async ($, on) => {
+    const { submitted, filled } = coldEngine(on)
+    on('model.fork', () => new Promise(() => undefined) as never)
+    const mocked = mock.clock(on)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await $.command.run({ command: 'fxmind-effort', args: 'handoff' })
+    const typed = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind: 'composer' } })
+    expect(String((typed as { drop?: string }).drop)).toContain('under way')
+    const relayed = await $.prompt.submit({ text: 'e o crm?', wait: false, origin: { kind: 'projects-relay' } })
+    expect(String((relayed as { drop?: string }).drop)).toContain('sent right after')
+    await mocked.advance(10)
+    expect(filled).toEqual(['fix the login'])
+    expect(submitted).toEqual([])
+  })
+
   test('a task notification on a cold chat is not held', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
     const { ran, submitted } = coldEngine(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
