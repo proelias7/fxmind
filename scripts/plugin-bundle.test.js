@@ -57,3 +57,52 @@ test("the CLI run from the plugin writes no Claude MCP entry and no Claude hooks
     if (saved === undefined) delete process.env.FXMIND_PLUGIN_RUNTIME; else process.env.FXMIND_PLUGIN_RUNTIME = saved;
   }
 });
+
+test("from the plugin, the installer retires the old Claude MCP entry and hooks, keeping everything else", () => {
+  const { retireLegacyClaude } = require("./lib/plugin-migration");
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-migrate-"));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-migrate-home-"));
+  try {
+    fs.writeFileSync(path.join(root, ".mcp.json"), JSON.stringify({ mcpServers: {
+      fxmind: { command: "node", args: ["C:/Users/x/AppData/Roaming/npm/node_modules/fxmind/scripts/mcp-server.js"] },
+      other: { command: "x" },
+    } }));
+    fs.mkdirSync(path.join(root, ".claude", "hooks", "lib"), { recursive: true });
+    fs.writeFileSync(path.join(root, ".claude", "hooks", "claude-adapter.js"), "");
+    fs.writeFileSync(path.join(root, ".claude", "hooks", "lib", "layout.js"), "");
+    fs.writeFileSync(path.join(root, ".claude", "settings.json"), JSON.stringify({ permissions: { allow: ["Read"] }, hooks: {
+      UserPromptSubmit: [{ hooks: [{ type: "command", command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/claude-adapter.js" prompt' }] }],
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "mine.sh" }] }],
+    } }));
+    fs.mkdirSync(path.join(home, ".claude"));
+    fs.writeFileSync(path.join(home, ".claude", "settings.json"), JSON.stringify({ hooks: {
+      UserPromptSubmit: [{ hooks: [{ type: "command", command: "fxmind context --hook" }] }],
+    } }));
+    const changes = retireLegacyClaude(root, { home, env: {} });
+    assert.equal(changes.length, 4);
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(root, ".mcp.json"), "utf8")).mcpServers), ["other"]);
+    const project = JSON.parse(fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"));
+    assert.deepEqual(project.permissions, { allow: ["Read"] });
+    assert.deepEqual(Object.keys(project.hooks), ["PreToolUse"]);
+    assert.equal(fs.existsSync(path.join(root, ".claude", "hooks")), false);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, ".claude", "settings.json"), "utf8")).hooks, undefined);
+    assert.deepEqual(retireLegacyClaude(root, { home, env: {} }), [], "idempotent");
+    fs.writeFileSync(path.join(root, ".mcp.json"), JSON.stringify({ mcpServers: { fxmind: {} } }));
+    retireLegacyClaude(root, { home, env: {} });
+    assert.equal(fs.existsSync(path.join(root, ".mcp.json")), false, "an .mcp.json left empty is removed");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("the global self-update never runs from the plugin", () => {
+  const { maybeSelfUpdateAndReexec } = require("./self-update");
+  const saved = process.env.FXMIND_PLUGIN_RUNTIME;
+  process.env.FXMIND_PLUGIN_RUNTIME = "1";
+  try {
+    assert.equal(maybeSelfUpdateAndReexec(["--update", "-y"]), false);
+  } finally {
+    if (saved === undefined) delete process.env.FXMIND_PLUGIN_RUNTIME; else process.env.FXMIND_PLUGIN_RUNTIME = saved;
+  }
+});

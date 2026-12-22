@@ -393,6 +393,7 @@ async function main() {
     if (
       shouldInstallHooks(options, agents) ||
       shouldInstallClaudeHook(options, agents) ||
+      process.env.FXMIND_PLUGIN_RUNTIME === "1" ||
       shouldInstallMcp(options, agents) ||
       shouldRefreshFivem(options, packs)
     ) {
@@ -723,6 +724,7 @@ async function main() {
   if (
       shouldInstallHooks(options, agents) ||
       shouldInstallClaudeHook(options, agents) ||
+      process.env.FXMIND_PLUGIN_RUNTIME === "1" ||
       shouldInstallMcp(options, agents) ||
       shouldRefreshFivem(options, packs)
     ) {
