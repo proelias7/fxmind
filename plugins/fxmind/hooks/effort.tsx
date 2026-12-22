@@ -208,19 +208,6 @@ let orchConfigLoaded: OrchestrationConfig = DEFAULT_ORCHESTRATION_CONFIG
 let orchDraft: OrchestrationConfig | null = null
 let orchCustomModelRule: number | null = null
 let orchSelectedModelRule = 0
-/** The settings panel's parts: a card each on the overview, by name alone. The panel is kept quiet: no line under a
- * card saying what it is set to, no sentence on what a part is for. */
-const CARDS: readonly { id: SettingsCard; title: string }[] = [
-  // Chat-local settings only. Agent and project administration moved to web.
-  { id: 'fxmind', title: 'Prompt' },
-  { id: 'effort', title: 'Effort' },
-  { id: 'model', title: 'Model' },
-  // The judge's key (TypeSafe / Jev) and its test: chat-local, and the web panel has no place for it.
-  { id: 'judge', title: 'Judge' },
-  { id: 'handoff', title: 'Handoff' },
-  { id: 'show', title: 'Customize' },
-  { id: 'system', title: 'System' },
-]
 // The Model card: the two ways to run. Effort follows the judge in both.
 const MODEL_CHOICES = [
   { value: 'on', label: 'Save tokens', tag: 'beta' },
@@ -283,7 +270,6 @@ let DASH_EDGE = '#2a2a2f'
 /** The settings title's word in the website hero's style: crisp, going soft and grainy at its bottom right (a radial
  * mask fades the crisp copy out there and a copy through the site's #grainy filter takes over). The app gives the image
  * the band's font. */
-const SETTINGS_TITLE = `<svg xmlns="http://www.w3.org/2000/svg" width="92" height="28" viewBox="0 0 92 28"><defs><radialGradient id="c" cx="1" cy="1" r=".75" gradientTransform="matrix(.7 0 0 2.3 .3 -1.3)"><stop offset=".35" stop-color="#000"/><stop offset="1" stop-color="#fff"/></radialGradient><radialGradient id="s" cx=".9" cy=".85" r=".55" gradientTransform="matrix(.7 0 0 2.3 .27 -1.1)"><stop offset=".4" stop-color="#fff"/><stop offset="1" stop-color="#000"/></radialGradient><mask id="mc"><rect width="92" height="28" fill="url(#c)"/></mask><mask id="ms"><rect width="92" height="28" fill="url(#s)"/></mask><filter id="g" x="-20%" y="-40%" width="140%" height="180%"><feTurbulence type="fractalNoise" baseFrequency="1.4" numOctaves="1" seed="7" result="noise"/><feDisplacementMap in="SourceGraphic" in2="noise" scale="2.5" xChannelSelector="R" yChannelSelector="G" result="moved"/><feGaussianBlur in="moved" stdDeviation="0.35" result="soft"/><feComponentTransfer in="noise" result="dots"><feFuncA type="discrete" tableValues="0 1 1 1 1"/></feComponentTransfer><feComposite in="soft" in2="dots" operator="in"/></filter></defs><g font-size="21" font-weight="600" letter-spacing="-.5"><text x="1" y="20" fill="#ffffff" mask="url(#mc)">fxmind</text><g mask="url(#ms)"><text x="1" y="20" fill="#ffffff" filter="url(#g)">fxmind</text></g></g></svg>`
 // The dashboard's mark (see dash-mark): its size, and its look with Auto off.
 const DASH_MARK_SIZE = 18
 const DASH_MARK_OFF = MARK_SVG.replace('<g mask=', '<g opacity=".35" mask=')
@@ -391,12 +377,6 @@ const UPDATED_GLOW_SVG = BRAND_SVG
   .replace('preserveAspectRatio="xMaxYMid slice"', 'preserveAspectRatio="xMinYMid slice"')
   .replace('</defs>', '</defs><g transform="translate(360 0) scale(-1 1)">').replace('</svg>', '</g></svg>')
   .replace(/#7c6cf0/g, '#2f9a5e').replace(/#8f7ff0/g, '#3fae6e').replace(/#b3a6ff/g, '#7fe0a4').replace(/#c9bdff/g, '#a8ecc2').replace(/#9a86ff/g, '#4cbf7c')
-  .replace(/stop-opacity="([0-9.]+)"/g, (_m, v: string) => `stop-opacity="${(Number(v) * 0.6).toFixed(3)}"`)
-// The settings panel wears the Updated card's look: near black, a dim edge in the theme's hue, the brand art mirrored
-// to the left behind the title (the theme tints its violet), and the texture on the right.
-const PANEL_GLOW_SVG = BRAND_SVG
-  .replace('preserveAspectRatio="xMaxYMid slice"', 'preserveAspectRatio="xMinYMid slice"')
-  .replace('</defs>', '</defs><g transform="translate(360 0) scale(-1 1)">').replace('</svg>', '</g></svg>')
   .replace(/stop-opacity="([0-9.]+)"/g, (_m, v: string) => `stop-opacity="${(Number(v) * 0.6).toFixed(3)}"`)
 let PANEL_EDGE = '#2e2650'
 // The Share icon: an arrow leaving a tray, white like the GitHub mark beside it.
@@ -2100,11 +2080,8 @@ async function openPluginSettings($: EngineInterface) {
   // Draw the panel first; listing commands and probing project config can be
   // slow in Claude desktop and must never hold its first frame open.
   await update($, settingsOpen, () => true)
-  void loadInstalledSkills($).then(() => $.ui.invalidate('ui.render')).catch(() => undefined)
-  void readProjectOrchestrationConfig($).then(cfg => {
-    orchConfigLoaded = cfg
-    $.ui.invalidate('ui.render')
-  }).catch(() => undefined)
+  // What the web panel saved since: the panel opens on the settings in force.
+  void pullWebSettings($).catch(() => undefined)
   // Before a chat's first message the app may start the mod's session afresh for each command, and the state with
   // it: the request also goes to the store, which outlives that, and the next drawing picks it up.
   // The store is shared by every chat, so the request names this one: another chat must not open its panel too.
@@ -2113,11 +2090,6 @@ async function openPluginSettings($: EngineInterface) {
 }
 
 /** The settings rows the panel changes, by field: saved as the plugin's own setting and used at once. */
-// Small purple marks beside the settings rows' titles: text glyphs, which draw wherever text does (an Svg there did not).
-const ICON_EFFORT = '◔'
-const ICON_JUDGE = '⚖︎'
-const ICON_HANDOFF = '⇥'
-const ICON_SHOW = '◉'
 const SETTING_FIELDS = {
   judge: 'judge',
   bias: 'effortBias',
@@ -2158,6 +2130,21 @@ async function saveSetting($: EngineInterface, field: keyof typeof SETTING_FIELD
     .catch(() => false)
   if (deny && !stored) $.ui.toast(tr(`fxmind: could not save ${field}: ${String(deny).slice(0, 120)}`))
   const raw: Record<string, unknown> = {
+    ...rawSettings(),
+    [SETTING_FIELDS[field]]: value,
+  }
+  config = { ...readConfig(raw), typesafeKey: config.typesafeKey }
+  applyTheme()
+  // The mode is the refiner's to hold (/fxmind-refine changes it too): only a change made here is passed on.
+  if (field === 'refine') setRefineMode(config.refine)
+  // The web panel reads and edits the same values: kept in step with what was saved here.
+  await pushWebSettings($).catch(() => undefined)
+  $.ui.invalidate('ui.render')
+}
+
+/** Every setting as the plugin's options name it, as strings: what is saved, what the web panel shows. */
+function rawSettings(): Record<string, string> {
+  return {
     judge: config.judge,
     effortBias: String(config.bias),
     effortFloor: config.floor,
@@ -2174,20 +2161,103 @@ async function saveSetting($: EngineInterface, field: keyof typeof SETTING_FIELD
     theme: config.theme,
     appearance: config.appearance,
     language: config.language,
-    refine: config.refine,
+    refine: refineMode(),
     refineWith: config.refineWith,
     refineClear: config.refineClear,
     refineSend: config.refineSend,
     coldPrompt: config.coldPrompt,
     coldAt: String(config.coldAt),
     projectSetup: config.projectSetup,
-    [SETTING_FIELDS[field]]: value,
   }
-  config = { ...readConfig(raw), typesafeKey: config.typesafeKey }
-  applyTheme()
-  // The mode is the refiner's to hold (/fxmind-refine changes it too): only a change made here is passed on.
-  if (field === 'refine') setRefineMode(config.refine)
-  $.ui.invalidate('ui.render')
+}
+
+// ~/.fxmind/mod-settings.json: the settings the web panel edits (the panel here keeps only the everyday ones). The text
+// last read or written, so an unchanged file is not parsed again on every tick, and its values, so only what the web
+// panel changed since is taken in (a /fxmind-refine or /config change made here is not undone by an older file).
+let webSettingsSeen = ''
+let webSettingsLast: Record<string, string> | null = null
+// When the web panel last saved a TypeSafe key (it writes jev.env itself): kept in the shared file across our writes.
+let webKeyMark = ''
+async function webSettingsPath($: EngineInterface): Promise<string | undefined> {
+  const home = (await envUserProfile($)) ?? (await envHome($))
+  return home ? `${home}/.fxmind/mod-settings.json` : undefined
+}
+
+/** Writes every setting in force to the shared file, for the web panel to show. */
+async function pushWebSettings($: EngineInterface) {
+  const path = await webSettingsPath($)
+  if (!path) return
+  const values = rawSettings()
+  const text = JSON.stringify(webKeyMark ? { ...values, keySavedAt: webKeyMark } : values, null, 2) + '\n'
+  if (text === webSettingsSeen) return
+  await $.fs.write(path, text)
+  webSettingsSeen = text
+  webSettingsLast = values
+}
+
+/** The shared file's settings, by option name; only strings are kept. Null when it is not a settings object. */
+export function parseWebSettings(text: string): Record<string, string> | null {
+  let data: unknown
+  try { data = JSON.parse(text) } catch { return null }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  return Object.fromEntries(Object.entries(data as Record<string, unknown>).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+}
+
+/**
+ * What to take in from the shared file, by panel field: a value that differs from the one in force and, once the file
+ * has been read before, that also changed in the file since then.
+ */
+export function webSettingChanges(file: Record<string, string>, before: Record<string, string> | null, current: Record<string, string>): Record<string, string> {
+  const changes: Record<string, string> = {}
+  for (const [field, name] of Object.entries(SETTING_FIELDS)) {
+    const value = file[name]
+    if (value === undefined || value === current[name]) continue
+    if (before && before[name] === value) continue
+    changes[field] = value
+  }
+  return changes
+}
+
+/** Takes in what the web panel saved: each changed setting goes through the same queue as the panel's Save. */
+async function pullWebSettings($: EngineInterface) {
+  const path = await webSettingsPath($)
+  if (!path) return
+  const text = await $.fs.read(path).catch(() => '')
+  // No file yet: write one, so the web panel opens on the settings in force.
+  if (typeof text !== 'string' || !text.trim()) return pushWebSettings($)
+  if (text === webSettingsSeen) return
+  const file = parseWebSettings(text)
+  webSettingsSeen = text
+  if (!file) return
+  // A key pasted in the web panel: as with one pasted here, jev.env now wins over an older key in the settings.
+  if (file.keySavedAt && file.keySavedAt !== webKeyMark) {
+    webKeyMark = file.keySavedAt
+    await $.store.set('keyFromFile', true)
+    keyFromFile = true
+    askJevFile = undefined
+    warned.clear()
+    await update($, judgeDown, () => null)
+  }
+  const changes = webSettingChanges(file, webSettingsLast, rawSettings())
+  webSettingsLast = file
+  if (!Object.keys(changes).length) return
+  const queued = ((await $.store.get('setupSave').catch(() => null)) ?? {}) as Record<string, string>
+  await $.store.set('setupSave', { ...queued, ...changes })
+  await drainSetupSave($)
+}
+
+/** Opens the web panel on its settings page; an older CLI without --page opens it on its first page. */
+async function openWebSettings($: EngineInterface) {
+  try {
+    const dir = await $.session.cwd()
+    let result = await runFxmind($, ['panel-open', '--cwd', dir, '--page', 'settings'], { timeoutMs: 25_000 })
+    if (result.exitCode !== 0 && /--page|Argumento desconhecido/.test(`${result.stderr}${result.stdout}`))
+      result = await runFxmind($, ['panel-open', '--cwd', dir], { timeoutMs: 25_000 })
+    if (result.exitCode !== 0) throw new Error((result.stderr || result.stdout || '').trim() || String(result.exitCode))
+    $.ui.toast(tr('fxmind: settings opened in the browser'))
+  } catch (error) {
+    $.ui.toast(tr(`fxmind: could not open the web panel: ${String(error).slice(0, 190)}`))
+  }
 }
 
 /** How long the "Settings saved" card stays above the prompt. */
@@ -3185,6 +3255,8 @@ function startTimers($: EngineInterface, from: 'start' | 'draw') {
   // The cache countdown's clock. A timer started inside a request ends with that request, so it lives here.
   $.clock.every(CACHE_TICK_MS, () => void showCache($).catch(() => undefined))
   $.clock.every(CACHE_TICK_MS, () => void checkSwamp($).catch(() => undefined))
+  // Settings saved in the web panel reach an open chat within a tick.
+  $.clock.every(CACHE_TICK_MS, () => void pullWebSettings($).catch(() => undefined))
   // Read the usage at once too, so the context ring is there from the start rather than a tick later.
   void checkSwamp($).then(() => $.ui.invalidate('ui.render')).catch(() => undefined)
   // A written handoff is cleared and resent from here: a hook the turn waits on may not run commands.
@@ -3567,10 +3639,6 @@ function updateCardTree($: EngineInterface, e: RenderInput<'AbovePrompt'>, card:
 
 /** How long "Compact complete" stays above the prompt when nothing else clears it. */
 const COMPACT_CARD_MS = 20_000
-/** A settings part's body on desktop is as tall as the overview's row of cards, so the panel keeps its height going in
- * and out of a part. In lines (a Box height is a number of lines or a percentage) at the app's 19 px line: 56 px makes
- * the band 121.5 px tall in every part, as with the cards, measured on tools/render-band. */
-const SETTINGS_BODY_H = 37 / 19
 /** The card ✕'s hover: the app's ghost fill is lost on the green and violet cards, so a darker wash of the card itself. */
 const CARD_CLOSE_HOVER = '#00000040'
 /** A handoff's or compact's card for the band above the prompt: while it runs, and once landed until the next message
@@ -3808,8 +3876,6 @@ export function autoGlowSvg(on: boolean): string {
 let autoSeen: boolean | undefined
 let autoOnAt = -Infinity
 let autoFlipAt = 0
-let helpersSeen: string | undefined
-let helpersFlipAt = 0
 
 /** The dashboard: what fxmind is doing, and Auto, Handoff and settings. The slot above the prompt at rest. */
 async function dashboardBand($: EngineInterface, e: RenderInput<'AbovePrompt'>) {
@@ -4405,6 +4471,8 @@ export const register: Register = (on, options) => {
       setRefineMode(config.refine)
     }
     keyFromFile = kff === true
+    // What the web panel changed while this chat was closed.
+    void pullWebSettings($).catch(() => undefined)
     await Promise.all([
       typeof storedAuto === 'boolean' ? update($, isAuto, () => storedAuto) : null,
       typeof storedAutoModel === 'boolean' ? update($, isAutoModel, () => storedAutoModel) : null,
@@ -5128,8 +5196,6 @@ Saved to ${out}.md and .json` }
       // The app gives this slot maxRows rows and drops a taller tree whole, without a word. With gaps the panel is 12
       // rows (2 border, 2 header, 4 settings, 4 gaps); without, 7.
       const roomy = (typeof e.props.maxRows === 'number' ? e.props.maxRows : 12) >= 12
-      const { Input, Select } = themedEls($.ui.resolve(e))
-      const opts = (values: readonly string[]) => values.map(value => ({ value, label: value }))
       // Primary actions only: Update, Back, Save and explicit commands. Keep
       // their ink dark on hover; the transparent hit area must not repaint it.
       // quiet: a secondary action (an outline, light ink), e.g. looking for updates when none is known yet. White is
@@ -5152,10 +5218,6 @@ Saved to ${out}.md and .json` }
           </Box>
         </Box>
       )
-      // The skills and commands installed here, to pick the handoff writer from: no typing, no file paths. A plugin
-      // cannot open a file dialog, and a skill is run by its name anyway.
-      const skillNames = await read($, installedSkills)
-      const hasKey = Boolean(await jevKey($).catch(() => undefined)) || Boolean(await typesafeKeyAnywhere($).catch(() => undefined))
       // A plain button with its own handler: a dismiss-role button may be taken by the app before onPress runs.
       const checking = await read($, updateCheck)
       const close = async () => {
@@ -5169,12 +5231,6 @@ Saved to ${out}.md and .json` }
       }
       // The panel shows the draft over the saved settings; every control writes to the draft only.
       const draft = await read($, settingsDraft)
-      const tested = await read($, judgeTest)
-      const card = await read($, settingsCard)
-      const openCard = (to: SettingsCard | null) => async () => {
-        await update($, settingsCard, () => to)
-        $.ui.invalidate('ui.render')
-      }
       const set = (field: keyof SettingsDraft) => async (value: string) => {
         await update($, settingsDraft, d => ({ ...d, [field]: value }))
         $.ui.invalidate('ui.render')
@@ -5203,10 +5259,6 @@ Saved to ${out}.md and .json` }
         coldAt: draft.coldAt ?? String(config.coldAt),
         projectSetup: draft.projectSetup ?? config.projectSetup,
       }
-      // The Helpers switch slides like Auto's: the time it flipped, seen by the draw after the click.
-      const helpersNow = await $.clock.now()
-      if (helpersSeen !== undefined && helpersSeen !== shown.helpers) helpersFlipAt = helpersNow
-      helpersSeen = shown.helpers
       // Dirty only while the draft differs from what is saved: a control set back to its saved value is no change.
       const sameSet = (a: string, b: string) => a.split(',').filter(Boolean).sort().join() === b.split(',').filter(Boolean).sort().join()
       const dirty = orchDraft !== null || Object.entries(draft).some(([field, value]) =>
@@ -5215,20 +5267,6 @@ Saved to ${out}.md and .json` }
         : field === 'hide' ? !sameSet(value, config.hide.join(','))
         : field === 'refine' ? value !== refineMode()
         : value !== String(config[field as Exclude<keyof SettingsDraft, 'key' | 'hide'>] ?? ''))
-      const hidden = (draft.hide ?? config.hide.join(',')).split(',').filter(Boolean)
-      // The cache timer, the judge's line (who picked and how sure) and the three alerts can be switched off here (an
-      // alert's ✕ only closes it for now); the rest is the mod itself. A ticked box in plain text, dim when off: lighter than a row of white buttons.
-      const box = ([part, label]: readonly [Hideable, string]) => {
-        const off = hidden.includes(part)
-        const after = off ? hidden.filter(h => h !== part) : [...hidden, part]
-        return (
-          <Button key={`show-box-${part}`} plain dimColor={off} label={`${off ? '☐' : '☑'}︎ ${label}`}
-            onPress={() => set('hide')(after.join(','))} />
-        )
-      }
-      const toggles = ([['timer', 'Cache timer'], ['reason', 'Judge line']] as const).map(box)
-      // The alerts sit in the Handoff card, next to the share of context the context alert waits for.
-      const alertToggles = ([['swamp', 'Context alert'], ['hot', 'Running low alert'], ['cold', 'Cold cache alert']] as const).map(box)
       // The slider: five stops, the marker on the one in force. No animation, a click moves it.
       const track: unknown[] = []
       for (const n of [-2, -1, 0, 1, 2]) {
@@ -5237,47 +5275,26 @@ Saved to ${out}.md and .json` }
       }
       // The terminal has no art and few rows: no gaps, one row under the title.
       const term = isPlain(e)
-      const iconKind = { [ICON_EFFORT]: 'effort', [ICON_JUDGE]: 'judge', [ICON_HANDOFF]: 'handoff', [ICON_SHOW]: 'show' } as const
-      const row = (key: string, label: string, icon: string, children: unknown[]) => (
+      // A row of the panel: its name in a fixed dim column, then its controls.
+      const daily = (key: string, label: string, children: unknown[]) => (
         <Box key={key} flexDirection="row" gap={1} alignItems="center">
-          <Box width={13} flexShrink={0} flexDirection="row" gap={1} alignItems="center">
-            <Box flexShrink={0} width={2} alignItems="center">
-              {Svg && !term ? (
-                <Svg source={rowIconSvg(iconKind[icon as keyof typeof iconKind], DASH_DIM)} alt={label} width={14} height={14} />
-              ) : (
-                <Text color={ACCENT}>{icon}</Text>
-              )}
-            </Box>
-            <Text dimColor>{label}</Text>
+          <Box width={11} flexShrink={0}>
+            <Text color={DASH_DIM}>{label}</Text>
           </Box>
-          <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center" flexShrink={1}>
+          <Box flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center" flexShrink={1}>
             {children}
           </Box>
         </Box>
       )
-      // The terminal's dropdown opens its list inside the wrapping row, which jumps the layout and is hard to click.
-      // There a short list is a row of buttons, the picked one boxed; a long one (the skills) stays a dropdown.
-      type Pick = { key: string; label?: string; value: string; options: { value: string; label: string }[]; onSelect: (v: string) => unknown }
-      const pick = (p: Pick) => term && p.options.length <= 5 ? (
-        <Box key={p.key} width="100%" flexDirection="row" flexWrap="wrap" columnGap={1} alignItems="center">
-          {p.label ? <Text key={`${p.key}-label`} dimColor>{p.label}</Text> : null}
-          {p.options.map(o => o.value === p.value ? (
-            <Button key={`${p.key}-${o.value}`} variant="secondary" label={o.label} onPress={() => p.onSelect(o.value)} />
-          ) : (
-            <Button key={`${p.key}-${o.value}`} plain dimColor label={o.label} onPress={() => p.onSelect(o.value)} />
-          ))}
-        </Box>
-      ) : (
-        <Select key={p.key} label={p.label} value={p.value} options={p.options} onSelect={p.onSelect} />
-      )
-      const field = (key: string, input: unknown, width: number) => (
-        <Box key={key} width={width} flexShrink={1}>
-          {input}
-        </Box>
-      )
-      // One column, a row per setting, its hint at the end. The header is three absolute layers, drawn in order (bar and
-      // art, then the title, then the buttons): an absolute layer covers whatever is in the flow, so nothing of the
-      // header is in the flow but a spacer that keeps its row free.
+      // A short choice as a row of buttons, the one in force boxed: one click, no list to open.
+      const seg = (key: string, value: string, options: readonly { value: string; label: string }[], onSelect: (v: string) => unknown) =>
+        options.map(o => o.value === value ? (
+          <Button key={`${key}-${o.value}`} variant="secondary" label={o.label} onPress={() => onSelect(o.value)} />
+        ) : (
+          <Button key={`${key}-${o.value}`} plain dimColor label={o.label} onPress={() => onSelect(o.value)} />
+        ))
+      // Header, three everyday rows, a footer that opens the web panel for the rest. All in the flow: nothing is drawn
+      // behind it, so no absolute layer has to be kept clear of the rows.
       if (probeLevel === 1) {
         return (
           <Box key="probe" borderStyle="round" borderColor={BRAND_EDGE} paddingX={1}>
@@ -5288,13 +5305,8 @@ Saved to ${out}.md and .json` }
       // Probe 2 keeps only the frame and header; probe 3 keeps the rows of buttons and text, no pickers or fields.
       const frameOnly = probeLevel === 2
       const bare = probeLevel === 3
-      // Desktop keeps title and buttons as absolute layers straight under the panel; the terminal gets a wrapping row.
-      const headRow = (kids: unknown[]) => term
-        ? <Box key="settings-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" columnGap={2}>{kids}</Box>
-        : kids
       const bugUrl = ownVersion ? `${REPORT_BUG_URL}?title=${encodeURIComponent(`[mod ${ownVersion}] `)}` : REPORT_BUG_URL
-      // The version, the look for a new one and the bug report sit in the top bar, by Save and the cross; Uninstall
-      // stays in Customize.
+      // The version and the bug report sit in the header, by Save and the cross; updates and Uninstall in the footer.
        const systemUpdate = (
         checking === 'checking' ? (
           <Text key="settings-checking" dimColor>Checking…</Text>
@@ -5324,327 +5336,44 @@ Saved to ${out}.md and .json` }
         ),
       ]
       return (
-        // The dashboard's look: the neutral band and its quiet edge, purple only on the star, no art behind the rows (it
-        // made them busy). The entrance
-        // sweep plays once, behind everything, as the panel opens.
-        <Box key="settings" position="relative" flexDirection="column" gap={roomy && !term ? 1 : 0} paddingX={term ? 1 : 2} overflow="hidden"
-          backgroundColor={term ? DASH_BG : BRAND_BG} borderStyle="round" borderColor={term ? DASH_EDGE : BRAND_EDGE}>
-          {/* The Updated card's look over the whole panel: one near-black surface, the texture on the right and the
-              brand glow behind the title. No wash stretched over the rows (it ended partway down, a block of colour). */}
-          {term ? null : textureLayer({ Box, Svg }, 'settings', true)}
-          {term ? null : (
-            <Box key="settings-art" position="absolute" top={-1} left={0} height={FROST_HEIGHT * 2}>
-              <Svg source={PANEL_GLOW_SVG} alt="fxmind" width={fitPx(FROST_WIDTH * 2)} height={FROST_HEIGHT * 2} />
+        // One flat surface: no texture, glow or entrance sweep behind the rows (they fought the labels and buttons). Only
+        // what is changed day to day lives here; everything else is in the web panel, one click away.
+        <Box key="settings" position="relative" flexDirection="column" gap={roomy && !term ? 1 : 0} paddingX={term ? 1 : 2}
+          paddingY={term ? 0 : 0.5} backgroundColor={term ? DASH_BG : BRAND_BG} borderStyle="round" borderColor={term ? DASH_EDGE : BRAND_EDGE}>
+          <Box key="settings-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2}>
+            <Box key="settings-title" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
+              {term ? <Text color={ACCENT} bold>✦</Text> : null}
+              {Svg && !term ? <Svg source={MARK_SVG} alt="fxmind" width={20} height={20} /> : null}
+              <Text color={DASH_TEXT} bold>fxmind</Text>
+              <Text color={DASH_DIM}>Chat</Text>
+            </Box>
+            <Box key="settings-actions" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2}>
+              {bare ? null : upkeep}
+              {/* Save shows once something changed: until then there is nothing to save. */}
+              {dirty ? panelAction("settings-save", "Save", () => saveDraft($), "s") : null}
+              <Button key="settings-close" plain label="✕" onPress={close} />
+            </Box>
+          </Box>
+          {frameOnly ? null : (
+            <Box key="settings-body" flexDirection="column" gap={term ? 0 : 0.5}>
+              {daily('settings-row-effort', 'Effort', [
+                <Text key="cheap" color={DASH_DIM}>Cheaper</Text>,
+                <Box key="track" flexDirection="row" alignItems="center">{track}</Box>,
+                <Text key="smart" color={DASH_DIM}>Smarter</Text>,
+              ])}
+              {bare ? null : daily('settings-row-model', 'Model', seg('settings-model', shown.modelAuto,
+                MODEL_CHOICES.map(c => ({ value: c.value, label: c.label })), set('modelAuto')))}
+              {bare ? null : daily('settings-row-refine', 'Refiner', seg('settings-refine', shown.refine,
+                [{ value: 'auto', label: 'Automatic' }, { value: 'command', label: 'Command only' }, { value: 'off', label: 'Off' }], set('refine')))}
             </Box>
           )}
-          {term ? null : introLayer({ Box, Svg }, 'settings', await introShows($, 'settings'))}
-          {/* The top bar: barely a shade lighter than the band, holding the title, Save and the cross. */}
-          {!term ? (
-            <Box key="settings-bar" position="absolute" top={-1} left={0} right={0} height={3.5} overflow="hidden">
-              {/* A hairline along the bar's bottom: a one-pixel image stretched across (a Box cannot draw one pixel). */}
-              <Box key="settings-rule" position="absolute" bottom={0} left={0} right={0} height={1} alignItems="flex-end">
-                <Svg source={`<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1" viewBox="0 0 1600 1" preserveAspectRatio="none"><rect width="1600" height="1" fill="${BRAND_EDGE}"/></svg>`} alt="rule" width={1600} height={1} />
+          {frameOnly || bare ? null : (
+            <Box key="settings-foot" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2}>
+              <Box key="settings-foot-main" flexDirection="row" flexWrap="wrap" alignItems="center" columnGap={2}>
+                {panelAction('settings-web', 'More settings ↗', () => openWebSettings($))}
+                {systemUpdate}
               </Box>
-            </Box>
-          ) : null}
-          {/* Title and buttons are centred in the whole bar (it reaches from the border to the line under it), so the
-              space above them equals the space below. The terminal has no bar: both sit in the flow on one row that
-              wraps, since two absolute layers drew over each other in a narrow window ("SettCheck for updates"). */}
-          {headRow([
-          <Box key="settings-title" {...(term ? { flexShrink: 0 } : { position: 'absolute', top: 0, left: 2, height: 2.5 })} flexDirection="row" alignItems="center" gap={1}>
-            {term ? <Text color={ACCENT} bold>✦</Text> : null}
-            {Svg && !term ? <Svg source={MARK_SVG} alt="fxmind" width={22} height={22} /> : null}
-            {Svg && !term ? <Svg source={SETTINGS_TITLE} alt="fxmind" width={92} height={28} /> : <Text color={DASH_TEXT} bold>fxmind</Text>}
-            {/* Inside a part: Back to the cards, then the part's name. */}
-            {card === null ? (
-              <Text dimColor>Chat</Text>
-            ) : (
-              <Box key="settings-trail" flexDirection="row" alignItems="center" gap={1}>
-                {/* A real button: a dim "Settings" in a trail did not read as a way back. */}
-                {panelAction("settings-back", "Back", openCard(null))}
-                <Text color={DASH_TEXT} bold>{CARDS.find(c => c.id === card)?.title}</Text>
-              </Box>
-            )}
-          </Box>,
-          <Box key="settings-actions" {...(term ? { flexShrink: 1, flexWrap: 'wrap', columnGap: 2 } : { position: 'absolute', top: 0, right: 2, height: 2.5, gap: 2 })} flexDirection="row" alignItems="center">
-            {/* The version, the look for a new one and the bug report: in the top bar, seen as the panel opens. */}
-            {bare ? null : upkeep}
-            {/* Save shows once something changed: until then there is nothing to save, and nothing to read. */}
-            {dirty ? panelAction("settings-save", "Save", () => saveDraft($), "s") : null}
-            <Button key="settings-close" plain label="✕" onPress={close} />
-          </Box>,
-          ])}
-          {term ? null : <Box key="settings-spacer" height={roomy ? 2 : 1} />}
-          {frameOnly ? null : card === null ? (
-            // The overview: a card per part, what it is set to in a few words. A card opens that part alone.
-            <Box key="settings-cards" flexDirection="row" flexWrap="wrap" columnGap={1} rowGap={term ? 0 : 1}>
-              <Box position="absolute" top={0} left={0} />
-              {CARDS.map(c => (
-                <Box key={`card-${c.id}`} position="relative" flexDirection="column" flexGrow={1} width={0} minWidth={18}
-                   paddingX={1} backgroundColor={term ? DASH_BG : DASH_HEAD} borderStyle="round"
-                   borderColor={DASH_EDGE}
-                   hover={{ backgroundColor: CARD_HOVER, borderColor: CARD_HOVER_EDGE }}>
-                  <Box flexDirection="row" gap={1} alignItems="center">
-                    {Svg && !term ? <Svg source={rowIconSvg(c.id, ACCENT)} alt={c.title} width={14} height={14} /> : null}
-                    {/* The terminal draws the blank buttons below as real spaces over the card's text, so there the
-                        title itself is the button. (Full-width padded buttons per row looked worse: a big lit block.) */}
-                    {term ? (
-                      <Button key={`settings-card-${c.id}`} plain label={`${c.title} ›`} onPress={openCard(c.id)} />
-                    ) : (
-                      <Text color={DASH_TEXT} bold hover={{ color: DASH_TEXT }}>{c.title}</Text>
-                    )}
-                  </Box>
-                  {/* The click takes the whole card: a button is one line high and centred in its box, whatever the box,
-                      so three blank ones are spread from the top edge to the bottom one and overlap. The card lights as a
-                      whole (its own hover); two, spaced around, left its edges and a stripe between the lines dead. */}
-                  {term ? null : <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="column" justifyContent="space-between">
-                    {/* Each button sits in a clipping box and does not shrink: in a narrow card a shrunk button cut its
-                        blank label to "\u2026", three stacked dots on the card. 800 no-break spaces (about 2,000 px: one is ~2.6 px, measured with
-                        tools/render-band --hit) cover a card alone on its row edge to edge; the box clips the rest. */}
-                    {['', '-2', '-3'].map(n => (
-                      <Box key={`settings-card-box-${c.id}${n}`} flexDirection="row" justifyContent="center" overflow="hidden">
-                        <Box flexShrink={0}>
-                          <Button key={`settings-card-${c.id}${n}`} plain hover={{ backgroundColor: '#00000000' }} label={'\u00a0'.repeat(800)} onPress={openCard(c.id)} />
-                        </Box>
-                      </Box>
-                    ))}
-                  </Box>}
-                </Box>
-              ))}
-            </Box>
-          ) : (
-            // One part: Back, its name and what it does, then its controls.
-            <Box key={`settings-${card}`} flexDirection="column" gap={roomy && !term ? 1 : 0} minHeight={term ? undefined : SETTINGS_BODY_H}>
-              {/* An empty absolute child makes the box positioned, so its rows paint, and take clicks, over the
-                  entrance sweep and the art (absolute layers cover every plain box, and the sweep stays until the next
-                  redraw). */}
-              <Box position="absolute" top={0} left={0} />
-              <Box flexDirection="row" flexWrap="wrap" gap={1} alignItems="center">
-                {card === 'fxmind' ? (bare ? [] : [
-            pick({ key: "settings-refine", label: "Refiner", value: shown.refine, options: [{ value: 'auto', label: 'Automatic' }, { value: 'command', label: 'Command only' }, { value: 'off', label: 'Off' }], onSelect: set('refine') }),
-            pick({ key: "settings-refine-with", label: "Model", value: shown.refineWith, options: [{ value: 'haiku', label: 'Haiku 5.5' }, { value: 'sonnet', label: 'Sonnet 5.5' }, { value: 'opus', label: 'Opus 5.5' }, { value: 'session', label: "Chat's model" }], onSelect: set('refineWith') }),
-            pick({ key: "settings-refine-clear", label: "Clear", value: shown.refineClear, options: [{ value: 'on', label: 'Yes' }, { value: 'off', label: 'No' }], onSelect: set('refineClear') }),
-            pick({ key: "settings-refine-send", label: "Prompt", value: shown.refineSend, options: [{ value: 'send', label: 'Send' }, { value: 'fill', label: 'Review first' }], onSelect: set('refineSend') }),
-   ]) : card === 'system' ? (bare ? [] : [
-             <Text key="system-hint" dimColor>Dashboard e atualizações do FXMIND</Text>,
-             panelAction('settings-system-panel', 'Painel', async () => {
-               try {
-                 const dir = await $.session.cwd()
-                 const args = ['panel-open', '--cwd', dir]
-                 const result = await runFxmind($, args, { timeoutMs: 25_000 })
-                 if (result.exitCode !== 0) throw new Error((result.stderr || result.stdout || '').trim() || String(result.exitCode))
-                 $.ui.toast('FXMIND: painel aberto no navegador')
-               } catch (error) {
-                 $.ui.toast('FXMIND: não foi possível abrir o painel: ' + String(error).slice(0, 190))
-               }
-             }),
-             systemUpdate,
-  ]) : card === 'effort' ? [
-            <Text key="cheap" dimColor>Cheaper</Text>,
-            <Box key="track" flexDirection="row" alignItems="center">
-              {track}
-            </Box>,
-            <Text key="smart" dimColor>Smarter</Text>,
-            ...(bare
-              ? []
-              : [
-                  <Box key="gap" width={2} />,
-                  pick({ key: "settings-floor", label: "Min", value: shown.floor, options: opts(EFFORTS), onSelect: set('floor') }),
-                  pick({ key: "settings-ceiling", label: "Max", value: shown.ceiling, options: opts(EFFORTS), onSelect: set('ceiling') }),
-                  // Effort for helpers on a row of its own: the dashboard's Auto switch exactly (switch, word, slide,
-                  // one blank button laid over both), then what it does now.
-                  <Box key="settings-helpers-row" width="100%" flexDirection="row" alignItems="center" gap={1}>
-                    {Svg && !term ? (
-                      <Box key="settings-helpers" position="relative" flexDirection="row" alignItems="center" gap={1} paddingX={1}>
-                        <Svg source={autoSwitchSvg(shown.helpers === 'on', helpersNow - helpersFlipAt)} alt={shown.helpers === 'on' ? 'Helpers on' : 'Helpers off'} width={26} height={15} />
-                        <Text color={shown.helpers === 'on' ? DASH_TEXT : DASH_DIM}>Helpers</Text>
-                        {/* The cards' cover: no-break spaces (plain ones collapse to a dot), wider than the switch and its
-                            word, clipped to them, so the click reaches both edges. */}
-                        <Box position="absolute" top={0} bottom={0} left={0} right={0} flexDirection="row" alignItems="center" justifyContent="center" overflow="hidden">
-                          <Box flexShrink={0}>
-                            <Button key="settings-helpers-switch" plain hover={{ backgroundColor: '#00000000' }} label={'\u00a0'.repeat(40)} onPress={() => set('helpers')(shown.helpers === 'on' ? 'off' : 'on')} />
-                          </Box>
-                        </Box>
-                      </Box>
-                    ) : (
-                      <Button key="settings-helpers-switch" plain label={`${shown.helpers === 'on' ? '◉' : '○'} Helpers`} onPress={() => set('helpers')(shown.helpers === 'on' ? 'off' : 'on')} />
-                    )}
-                  </Box>,
-                ]),
-] : card === 'judge' ? (bare ? [] : [
-            pick({ key: "settings-judge-pick", value: shown.judge, options: [{ value: 'auto', label: hasKey ? 'Haiku + Jev' : 'Haiku (Jev if added)' }, { value: 'haiku', label: 'Haiku only' }], onSelect: v => set('judge')(v === 'haiku' ? 'haiku' : 'auto') }),
-            ...(shown.judge !== 'haiku'
-              ? [field('key-field', <Input key="settings-key" placeholder={hasKey ? 'Key saved. Paste to replace' : 'Paste TypeSafe key'}
-                  value={draft.key ?? ''} submitLabel="ok" onInput={set('key')} onSubmit={set('key')} />, 30)]
-              : []),
-                         panelAction("settings-judge-test", tested?.ok === null ? "Testing" : "Test", async () => {
-               if (tested?.ok === null) return
-               await update($, judgeTest, () => ({ ok: null, text: '' }))
-               $.ui.invalidate('ui.render')
-               const result = await testJudge($, shown.judge, draft.key ?? '')
-               await update($, judgeTest, () => result)
-               $.ui.invalidate('ui.render')
-             }),
-...(tested && tested.ok !== null
-              ? [<Text key="settings-judge-result" color={tested.ok ? '#7fd49b' : '#ff8a80'}>{`${tested.ok ? '✓' : '✗'} ${tested.text}`}</Text>]
-              : []),
-]) : card === 'model' ? (bare ? [] : MODEL_CHOICES.map(c => (
-            <Box key={`model-${c.value}`} flexDirection="column" flexGrow={1} flexShrink={1} minWidth={26}>
-              <Box flexDirection="row" gap={1} alignItems="center">
-                <Button key={"settings-model-" + c.value} variant="secondary"
-                  label={(shown.modelAuto === c.value ? "● " : "○ ") + c.label}
-                  onPress={() => set("modelAuto")(c.value)} />
-                {/* A warning in the cache countdown's yellow: this choice rarely pays. */}
-                {c.tag ? <Text key={`model-tag-${c.value}`} color={YELLOW} bold>{`⚠ ${c.tag}`}</Text> : null}
-              </Box>
-            </Box>
-          )).concat([
-            // Which model writes a compaction's summary: a model choice, so it sits with the others.
-            pick({ key: "settings-compact-with", label: "Compact", value: shown.compactWith, options: [{ value: 'haiku', label: 'Haiku 5.5' }, { value: 'session', label: "Chat's model" }], onSelect: set('compactWith') }),
-          ])) : card === 'handoff' ? (bare ? [] : [
-            pick({ key: "settings-skill", label: "Skill", value: shown.handoffSkill || '-', options: [
-                { value: '-', label: 'fxmind (built in)' },
-                ...[...new Set([...(shown.handoffSkill ? [shown.handoffSkill] : []), ...skillNames])].map(name => ({ value: name, label: `/${name}` })),
-              ], onSelect: v => set('handoffSkill')(v === '-' ? '' : v) }),
-            pick({ key: "settings-swamp", label: "Alert at", value: shown.swampAt, options: SWAMP_STEPS.map(n => ({ value: String(n), label: `${n}%` })), onSelect: set('swampAt') }),
-            pick({ key: "settings-handoff-button", label: "Button", value: shown.handoffButton, options: [{ value: 'advised', label: 'When advised' }, { value: 'always', label: 'Always' }], onSelect: set('handoffButton') }),
-            pick({ key: "settings-cold-prompt", label: "Cold chat", value: shown.coldPrompt, options: [{ value: 'off', label: 'Send' }, { value: 'block', label: 'Block' }, { value: 'compact', label: 'Compact & resend' }], onSelect: set('coldPrompt') }),
-            pick({ key: "settings-cold-at", label: "Cold at", value: shown.coldAt, options: COLD_STEPS.map(n => ({ value: String(n), label: `${n}k` })), onSelect: set('coldAt') }),
-            ...alertToggles,
-]) : card === 'orchestration' ? (bare ? [] : (() => {
-            const orchShown = orchDraft ?? orchConfigLoaded
-            const setOrch = (patch: Partial<OrchestrationConfig>) => {
-              orchDraft = { ...orchShown, ...patch }
-              $.ui.invalidate('ui.render')
-            }
-            const setRuleProvider = (idx: number, provider: string) => {
-              // A model ID belongs to one CLI; never carry it to another CLI.
-              orchCustomModelRule = null
-              const nextProvider = provider === 'default' ? null : provider
-              const nextRules = orchShown.routing.rules.map((r, i) =>
-                i === idx ? { ...r, provider: nextProvider, model: r.provider === nextProvider ? r.model : null } : r,
-              )
-              setOrch({ routing: { ...orchShown.routing, rules: nextRules } })
-            }
-            const setRuleModel = (idx: number, model: string | null) => {
-              const nextRules = orchShown.routing.rules.map((r, i) =>
-                i === idx ? { ...r, model } : r,
-              )
-              setOrch({ routing: { ...orchShown.routing, rules: nextRules } })
-            }
-            const providerOpts = [
-              { value: 'default', label: 'Default CLI' },
-              { value: 'opencode', label: 'OpenCode' },
-              { value: 'claude', label: 'Claude' },
-              { value: 'codex', label: 'Codex' },
-              { value: 'cursor-agent', label: 'Cursor Agent' },
-              { value: 'hermes', label: 'Hermes' },
-            ]
-            return [
-              pick({
-                key: "settings-orch-enabled",
-                label: "Agents",
-                value: orchShown.enabled ? 'on' : 'off',
-                options: [{ value: 'on', label: 'Enabled' }, { value: 'off', label: 'Disabled' }],
-                onSelect: v => setOrch({ enabled: v === 'on' }),
-              }),
-              pick({
-                key: "settings-orch-mode",
-                label: "Mode",
-                value: orchShown.mode,
-                options: [
-                  { value: 'auto', label: 'Auto' },
-                  { value: 'confirm', label: 'Confirm first' },
-                  { value: 'off', label: 'Off' },
-                ],
-                onSelect: v => setOrch({ mode: v as OrchestrationConfig['mode'] }),
-              }),
-              pick({
-                key: "settings-orch-strategy",
-                label: "Strategy",
-                value: orchShown.strategy,
-                options: [
-                  { value: 'smart', label: 'Smart DAG' },
-                  { value: 'parallel', label: 'Parallel' },
-                  { value: 'sequential', label: 'Sequential' },
-                ],
-                onSelect: v => setOrch({ strategy: v as OrchestrationConfig['strategy'] }),
-              }),
-              pick({
-                key: "settings-orch-concurrent",
-                label: "Max concurrent",
-                value: String(orchShown.maxConcurrent),
-                options: ['1', '2', '3', '4', '5', '6', '8', '10'].map(n => ({ value: n, label: n })),
-                onSelect: v => setOrch({ maxConcurrent: Number(v) || 3 }),
-              }),
-              // Keep the screen compact: CLI for each role stays visible, while
-              // the selected role gets a dedicated model picker.
-              ...(() => {
-                const idx = Math.max(0, Math.min(orchSelectedModelRule, orchShown.routing.rules.length - 1))
-                const rule = orchShown.routing.rules[idx]
-                if (!rule) return []
-                const provider = rule.provider ?? orchShown.routing.defaultProvider
-                const choice = orchestrationModelChoice(provider, rule.model, orchCustomModelRule === idx)
-                return [
-                  pick({
-                    key: 'settings-orch-model-role',
-                    label: 'Modelo de',
-                    value: String(idx),
-                    options: orchShown.routing.rules.map((item, i) => ({
-                      value: String(i),
-                      label: item.match.split('|')[0] || `Regra ${i + 1}`,
-                    })),
-                    onSelect: v => {
-                      orchSelectedModelRule = Number(v) || 0
-                      orchCustomModelRule = null
-                      $.ui.invalidate('ui.render')
-                    },
-                  }),
-                  pick({
-                    key: 'settings-orch-rule',
-                    label: 'CLI',
-                    value: rule.provider || 'default',
-                    options: providerOpts,
-                    onSelect: v => setRuleProvider(idx, v),
-                  }),
-                  pick({
-                    key: 'settings-orch-model',
-                    label: 'Modelo',
-                    value: choice,
-                    options: orchestrationModelOptions(provider),
-                    onSelect: v => {
-                      if (v === MODEL_CUSTOM) {
-                        orchCustomModelRule = idx
-                        $.ui.invalidate('ui.render')
-                      } else {
-                        orchCustomModelRule = null
-                        setRuleModel(idx, v === MODEL_DEFAULT ? null : v)
-                      }
-                    },
-                  }),
-                  ...(choice === MODEL_CUSTOM
-                    ? [field('settings-orch-model-custom',
-                        <Input key="settings-orch-model-id" placeholder="provider/modelo"
-                          value={rule.model ?? ''} submitLabel="OK"
-                          onInput={(v: string) => setRuleModel(idx, sanitizeOrchestrationModel(v))}
-                          onSubmit={(v: string) => setRuleModel(idx, sanitizeOrchestrationModel(v))} />, 30)]
-                    : []),
-                ]
-              })(),
-            ]
-          })()) : [
-            ...(bare
-              ? []
-              : [
-                  pick({ key: "settings-layout", label: "Look", value: shown.layout, options: [{ value: 'default', label: 'Dashboard' }, { value: 'minimal', label: 'Minimal' }], onSelect: set('layout') }),
-                  pick({ key: "settings-appearance", label: "Appearance", value: shown.appearance, options: [{ value: 'auto', label: 'Match Claude Code' }, { value: 'dark', label: 'Dark' }, { value: 'light', label: 'Light' }], onSelect: set('appearance') }),
-                  pick({ key: "settings-theme", label: "Theme", value: shown.theme, options: [{ value: 'mint', label: 'fxmind' }, { value: 'violet', label: 'Violet' }, { value: 'orange', label: 'Claude orange' }, { value: 'rose', label: 'Cherry blossom' }], onSelect: set('theme') }),
-                  pick({ key: "settings-language", label: "Language", value: shown.language, options: [{ value: 'en', label: 'English' }, { value: 'pt-BR', label: 'Português (Brasil)' }], onSelect: set('language') }),
-                ]),
-            ...toggles,
-            ...(bare ? [] : [uninstallButton($, themedEls($.ui.resolve(e)))]),
-]}
-              </Box>
+              {uninstallButton($, isPlain(e) ? { ...themedEls($.ui.resolve(e)), Svg: undefined } as never : themedEls($.ui.resolve(e)))}
             </Box>
           )}
         </Box>

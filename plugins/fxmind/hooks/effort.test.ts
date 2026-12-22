@@ -1337,8 +1337,8 @@ describe('setup guide', () => {
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.command.run({ command: 'fxmind-effort', args: 'settings' })
     const panel = await $.ui.mount(DESK)
-    expect(await drawn(panel)).toContain('"key":"settings-card-judge"')
-    expect(await drawn(panel)).toContain('settings-card-system')
+    expect(await drawn(panel)).toContain('"key":"settings-row-effort"')
+    expect(await drawn(panel)).toContain('settings-web')
     expect(await drawn(panel)).not.toContain('custom')
     await panel.unmount()
   })
@@ -2399,36 +2399,6 @@ describe('running hot and judge down', () => {
 })
 
 describe('settings panel', () => {
-  test('Test asks the picked judge one sample and says if it answered, or why not', { options: { layout: 'default' } } as never, async ($, on) => {
-    engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
-    let status = 200
-    const toasts: string[] = []
-    on('ui.toast', (_$, e) => {
-      toasts.push(String(e))
-      return { value: undefined } as never
-    })
-    on('http.fetch', () => ({ value: { status, ok: status === 200, headers: {}, text: status === 200 ? jevReply('low') : 'no' } }))
-    await start($, on)
-    const guide = await $.ui.mount(DESK_BAND)
-    await guide.press({ key: 'setup-close' })
-    await guide.unmount()
-    const band = await $.ui.mount(DESK_BAND)
-    await band.press({ key: 'dash-settings' })
-    // The judge's key and its test stay in the chat panel: the web dashboard has no place for them.
-    expect(await drawn(band)).toContain('settings-card-system')
-    await band.press({ key: 'settings-card-judge' })
-    await band.select({ key: 'settings-judge-pick', value: 'auto' })
-    await band.press({ key: 'settings-judge-test' })
-    const result = async () => (await band.findAll({ type: 'Text' })).map(t => t.text).find(t => /^[✓✗]/.test(t))
-    expect(await result()).toContain('✓ Jev answered: low in')
-    status = 401
-    await band.press({ key: 'settings-judge-test' })
-    expect(await result()).toBe('✗ Jev rejected the key (401)')
-    // A test warns nobody: no toast, no judge-down band.
-    expect(toasts).toEqual([])
-    await band.unmount()
-  })
 
   const start = async ($: Engine, on: On) => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
@@ -2479,7 +2449,8 @@ describe('settings panel', () => {
       return { value: e.value } as never
     })
     const files: Record<string, string> = { 'C:/Users/x/.fxmind/jev.env': 'OTHER=1\n' }
-    const at = (path: string) => path.split('\\').join('/')
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
     on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
     on('fs.write', (_$, e) => {
       files[at(e.path)] = e.text
@@ -2500,49 +2471,22 @@ describe('settings panel', () => {
     await down.unmount()
     const panel = await $.ui.mount(DESK_BAND)
     expect(await drawn(panel)).toContain('"key":"settings-title"')
-    // The panel opens on the four cards; each opens its own controls, Back returns.
-    expect(await panel.find({ key: 'settings-card-effort' })).toBeDefined()
-    expect(await panel.find({ key: 'bias3' })).toBeUndefined()
-    await panel.press({ key: 'settings-card-effort' })
+    // One view, everyday choices only: effort, model and the refiner. The rest is in the web panel.
+    for (const gone of ['settings-card-effort', 'settings-floor', 'settings-judge-pick', 'settings-skill', 'settings-theme']) expect(await panel.find({ key: gone })).toBeUndefined()
+    expect(await panel.find({ key: 'settings-web' })).toBeDefined()
+    // Nothing to save until something changes.
+    expect(await panel.find({ key: 'settings-save' })).toBeUndefined()
     await panel.press({ key: 'bias3' })
-    await panel.select({ key: 'settings-floor', value: 'medium' })
-    // Helpers: the Auto switch again, off by default.
-    expect(await drawn(panel)).toContain('Helpers off')
-    await panel.press({ key: 'settings-helpers-switch' })
-    expect(await drawn(panel)).toContain('Helpers on')
-    await panel.press({ key: 'settings-back' })
-    await panel.press({ key: 'settings-card-judge' })
-    await panel.input({ key: 'settings-key', text: ' tk-new ' })
-    await panel.press({ key: 'settings-back' })
-    await panel.press({ key: 'settings-card-handoff' })
-    await panel.select({ key: 'settings-skill', value: 'session-handoff' })
-    expect(await panel.find({ key: 'show-box-swamp' })).toBeDefined()
-    expect(await panel.find({ key: 'show-box-cold' })).toBeDefined()
-    await panel.press({ key: 'settings-back' })
-    // Model has its own card: two choices. The overview names the cards and says nothing more.
-    expect(await drawn(panel)).not.toContain("Always the chat's")
-    await panel.press({ key: 'settings-card-model' })
     await panel.press({ key: 'settings-model-on' })
-    // Compact with is a model choice: it lives here, not in the Handoff card.
-    expect(await panel.find({ key: 'settings-compact-with' })).toBeDefined()
-    await panel.press({ key: 'settings-back' })
-    // Something changed, so Save shows in the top bar.
+    await panel.press({ key: 'settings-refine-command' })
     expect(await panel.find({ key: 'settings-save' })).toBeDefined()
-    await panel.press({ key: 'settings-card-show' })
-    await panel.press({ key: 'show-box-timer' })
-    await panel.press({ key: 'show-box-reason' })
-    expect(await panel.find({ key: 'show-box-sounds' })).toBeUndefined()
-    // The judge line starts off, so its box switches it on; the cache timer goes off. No progress, sounds or alert.
-    // The alerts are in the Handoff card, beside when the context alert shows.
-    expect(await panel.find({ key: 'show-box-swamp' })).toBeUndefined()
     expect(set).toEqual([])
     await panel.press({ key: 'settings-save' })
-    expect(set).toContainEqual({ key: 'fxmind.hide', value: 'timer' })
-    expect(set).toContainEqual({ key: 'fxmind.handoffSkill', value: 'session-handoff' })
     expect(set).toContainEqual({ key: 'fxmind.effortBias', value: '1' })
-    expect(set).toContainEqual({ key: 'fxmind.effortFloor', value: 'medium' })
     expect(set).toContainEqual({ key: 'fxmind.modelAuto', value: 'on' })
-    expect(set).toContainEqual({ key: 'fxmind.helpers', value: 'on' })
+    expect(set).toContainEqual({ key: 'fxmind.refine', value: 'command' })
+    // The web panel reads the same values from ~/.fxmind/mod-settings.json.
+    expect(JSON.parse(files['C:/Users/x/.fxmind/mod-settings.json'] ?? '{}')).toMatchObject({ effortBias: '1', modelAuto: 'on' })
     await panel.unmount()
     // The settings are verified in config.set above. A concurrent status
     // band can take precedence over the transient saved confirmation.
@@ -2705,32 +2649,27 @@ describe('terminal bands', () => {
       return { value: { isCopied: true } } as never
     })
     await start($, on)
+    // The refiner's mode lives in the module and earlier tests change it: start from a known one.
+    await $.command.run({ command: 'fxmind-refine', args: 'auto' } as never)
     const guide = await $.ui.mount(at(36))
     await guide.press({ key: 'setup-close' })
     await guide.unmount()
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const panel = await $.ui.mount(at(36))
     const text = await drawn(panel)
-    // No blank buttons laid over the cards: a terminal paints their spaces over the title and summary.
-    expect(text).not.toContain(' '.repeat(800))
-    expect(text).toContain('Effort ›')
+    // No blank buttons laid over the rows: a terminal paints their spaces over the text.
+    expect(text).not.toContain(' '.repeat(800))
+    expect(text).toContain('settings-row-effort')
     // Title and buttons are in the flow, so a narrow window wraps them instead of drawing one over the other.
     expect(text).not.toMatch(/"key":"settings-(title|actions)"[^}]*"position":"absolute"/)
     expect(text).not.toContain('"href"')
-    await panel.press({ key: 'settings-card-effort' })
-    expect(await drawn(panel)).toContain('Helpers')
-    expect(await drawn(panel)).not.toContain(' '.repeat(40))
-    // Short choices are buttons, not a dropdown that opens inside the row: one press picks.
-    await panel.press({ key: 'settings-back' })
-    await panel.press({ key: 'settings-card-show' })
     await panel.press({ key: 'settings-bug' })
     expect(copied[0]).toContain('github.com/proelias7/fxmind/issues/new')
-    expect(await panel.find({ key: 'settings-theme' })).toBeDefined()
-    // Nothing to save until something changes; then Save shows.
+    // Short choices are buttons, not a dropdown that opens inside the row: one press picks.
     expect(await panel.find({ key: 'settings-save' })).toBeUndefined()
-    await panel.press({ key: 'settings-theme-rose' })
+    await panel.press({ key: 'settings-refine-off' })
     expect(await panel.find({ key: 'settings-save' })).toBeDefined()
-    expect(JSON.stringify(await panel.find({ key: 'settings-theme-rose' }))).toContain('"variant":"secondary"')
+    expect(JSON.stringify(await panel.find({ key: 'settings-refine-off' }))).toContain('"variant":"secondary"')
     await panel.unmount()
   })
 })
@@ -3470,11 +3409,9 @@ describe('updates', () => {
     expect(await drawn(ui)).not.toContain('is out')
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const panel = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await panel.find({ key: 'settings-check-update' })).toBeDefined()
     await panel.press({ key: 'settings-check-update' })
     await settle()
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await panel.find({ key: 'settings-update' })).toBeDefined()
     expect(await drawn(panel)).toContain('Update 1.0.1')
   })
@@ -3489,10 +3426,8 @@ describe('updates', () => {
     await ui.press({ key: 'update-later' })
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const panel = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     await panel.press({ key: 'settings-check-update' })
     await settle()
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await panel.find({ key: 'settings-update' })).toBeDefined()
     expect(await drawn(panel)).toContain('Update 1.0.1')
     // Installed some other way (a dev release, claude plugin update), and newer than what was found.
@@ -3501,7 +3436,6 @@ describe('updates', () => {
     await start($)
     await settle()
     const again = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await again.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await again.find({ key: 'settings-update' })).toBeUndefined()
     expect(await again.find({ key: 'settings-check-update' })).toBeDefined()
   })
@@ -3515,10 +3449,8 @@ describe('updates', () => {
     await pastSetup(panel)
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const again = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await again.press({ key: 'settings-card-system' }).catch(() => undefined)
     await again.press({ key: 'settings-check-update' })
     await settle()
-    await again.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await again.find({ key: 'settings-update' })).toBeDefined()
     expect(await drawn(again)).toContain('Update 1.0.2')
     expect(w.ran.some(r => r.includes('fetch -q --depth 1 --filter=blob:none origin main'))).toBe(true)
@@ -3541,10 +3473,8 @@ describe('updates', () => {
     v.latest = '1.0.2'
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const panel = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     await panel.press({ key: 'settings-check-update' })
     await settle()
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     expect(await panel.find({ key: 'settings-update' })).toBeDefined()
     expect(await drawn(panel)).toContain('Update 1.0.2')
   })
@@ -3557,7 +3487,6 @@ describe('updates', () => {
     await pastSetup(ui)
     await $.command.run({ command: 'fxmind-effort', args: 'settings' } as never)
     const panel = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
-    await panel.press({ key: 'settings-card-system' }).catch(() => undefined)
     await panel.press({ key: 'settings-check-update' })
     await settle()
     expect(await drawn(panel)).toContain('Up to date')
@@ -3664,12 +3593,10 @@ describe('updates', () => {
     await pastSetup(ui)
     await ui.press({ key: 'dash-settings' })
     expect(await drawn(ui)).not.toContain('Star')
-    await ui.press({ key: 'settings-card-show' })
-    expect(await drawn(ui)).not.toContain('Star')
     await ui.unmount()
   })
 
-  test('Uninstall in Customize asks for a second press, then uninstalls and reloads', DESK, async ($, on) => {
+  test('Uninstall in the panel asks for a second press, then uninstalls and reloads', DESK, async ($, on) => {
     const w = world(on, { installed: '1.0.1', latest: '1.0.1' })
     on('ui.toast', () => ({ value: undefined }) as never)
     await start($)
@@ -3677,8 +3604,6 @@ describe('updates', () => {
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
     await pastSetup(ui)
     await ui.press({ key: 'dash-settings' })
-    await ui.press({ key: 'settings-card-show' })
-    expect(await drawn(ui)).toContain('Customize')
     w.ran.length = 0
     await ui.press({ key: 'settings-uninstall' })
     expect(w.ran).toEqual([])
@@ -4084,30 +4009,70 @@ describe('language and the fxmind theme', () => {
     expect(String(reply.text)).toBe('As configurações do fxmind estão abertas acima do prompt.')
     const panel = await $.ui.mount(DESK_BAND)
     const text = await drawn(panel)
-    for (const word of ['Chat', 'Esforço', 'Modelo', 'Transferir', 'Personalizar']) expect(text).toContain(word)
-    expect(text).not.toContain('"Customize"')
-    await panel.press({ key: 'settings-card-show' })
-    const card = await drawn(panel)
-    expect(card).toContain('Idioma')
-    expect(card).not.toContain('settings-check-update')
-    expect(card).toContain('Português (Brasil)')
+    for (const word of ['Chat', 'Esforço', 'Modelo', 'Refinador', 'Mais configurações']) expect(text).toContain(word)
+    expect(text).not.toContain('"More settings ↗"')
     await panel.unmount()
   })
 
-  test('the language is picked in Settings, Customize, and saved with the rest', { options: { layout: 'default', language: 'en' } } as never, async ($, on) => {
+  test('a setting saved in the web panel reaches the chat at the next tick', { options: { layout: 'default', language: 'en' } } as never, async ($, on) => {
+    engine(on, { USERPROFILE: 'C:/Users/x' })
+    const mocked = mock.clock(on)
     const set: { key: string; value: unknown }[] = []
     on('config.set', (_$, e) => {
       set.push({ key: e.key, value: e.value })
       return { value: e.value } as never
     })
-    await start($, on)
-    const panel = await openSettings($)
-    expect(await drawn(panel)).toContain('"Customize"')
-    await panel.press({ key: 'settings-card-show' })
-    await panel.select({ key: 'settings-language', value: 'pt-BR' })
-    await panel.press({ key: 'settings-save' })
+    const files: Record<string, string> = {}
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
+    on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
+    on('fs.write', (_$, e) => {
+      files[at(e.path)] = e.text
+      return { value: undefined } as never
+    })
+    on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
+    on('command.register', () => ({ value: undefined }) as never)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await mocked.advance(16_000)
+    // No file yet: the chat writes the settings in force for the web panel to show.
+    const path = 'C:/Users/x/.fxmind/mod-settings.json'
+    expect(JSON.parse(files[path] ?? '{}')).toMatchObject({ language: 'en' })
+    files[path] = JSON.stringify({ ...JSON.parse(files[path]!), language: 'pt-BR', coldAt: '200' })
+    await mocked.advance(16_000)
     expect(set).toContainEqual({ key: 'fxmind.language', value: 'pt-BR' })
-    await panel.unmount()
+    expect(set).toContainEqual({ key: 'fxmind.coldAt', value: '200' })
+    setLanguage('en')
+  })
+
+  test('a TypeSafe key pasted in the web panel wins over an older one in the settings', { options: { judge: 'jev', typesafeKey: 'old-key', language: 'en' } } as never, async ($, on) => {
+    engine(on, { USERPROFILE: 'C:/Users/x' })
+    const mocked = mock.clock(on)
+    judgeSays(on, '{"model":"opus","effort":"low","why":"x"}')
+    const auth: (string | undefined)[] = []
+    on('http.fetch', (_$, e) => {
+      // Only Jev's calls: the update check fetches too.
+      if (e.url.includes('typesafe.ai')) auth.push((e.init?.headers as Record<string, string> | undefined)?.authorization)
+      return { value: { status: 200, ok: true, headers: {}, text: jevReply('low') } }
+    })
+    on('config.set', (_$, e) => ({ value: e.value }) as never)
+    const files: Record<string, string> = {}
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
+    on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
+    on('fs.write', (_$, e) => {
+      files[at(e.path)] = e.text
+      return { value: undefined } as never
+    })
+    on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
+    on('command.register', () => ({ value: undefined }) as never)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await mocked.advance(16_000)
+    const path = 'C:/Users/x/.fxmind/mod-settings.json'
+    files['C:/Users/x/.fxmind/jev.env'] = 'FXMIND_JEV_API_KEY="web-key"\n'
+    files[path] = JSON.stringify({ ...JSON.parse(files[path]!), keySavedAt: '1' })
+    await mocked.advance(16_000)
+    await $.prompt.submit({ text: 'debug this race condition', wait: false, origin: { kind: 'composer' } })
+    expect(auth).toEqual(['Bearer web-key'])
   })
 
   test('the fxmind theme turns the violets to the site mint and the dark panels to its ink', () => {
@@ -4131,44 +4096,23 @@ describe('language and the fxmind theme', () => {
     expect(MARK_SVG).toContain('#a79cf7')
   })
 
-  test('the prompt card keeps only local chat refiner and saves preferences', { options: { layout: 'default' } } as never, async ($, on) => {
+  test('the refiner mode is one click in the panel; its other choices are in the web panel', { options: { layout: 'default' } } as never, async ($, on) => {
     const set: { key: string; value: unknown }[] = []
     on('config.set', (_$, e) => {
       set.push({ key: e.key, value: e.value })
       return { value: e.value } as never
     })
-    const ran = recordCommands(on)
     await start($, on)
-    // A button of the card closes the panel and runs /fxmind with its mode.
     const panel = await openSettings($)
-    await panel.press({ key: 'settings-card-fxmind' })
-    expect(await drawn(panel)).not.toContain('settings-fxmind-init')
-    for (const key of ['settings-refine', 'settings-refine-with', 'settings-refine-clear', 'settings-refine-send']) expect(await panel.find({ key })).toBeDefined()
-    await panel.select({ key: 'settings-refine', value: 'command' })
-    await panel.select({ key: 'settings-refine-send', value: 'fill' })
+    for (const key of ['settings-refine-auto', 'settings-refine-command', 'settings-refine-off']) expect(await panel.find({ key })).toBeDefined()
+    for (const key of ['settings-refine-with', 'settings-refine-clear', 'settings-refine-send']) expect(await panel.find({ key })).toBeUndefined()
+    await panel.press({ key: 'settings-refine-command' })
     await panel.press({ key: 'settings-save' })
     expect(set).toContainEqual({ key: 'fxmind.refine', value: 'command' })
-    expect(set).toContainEqual({ key: 'fxmind.refineSend', value: 'fill' })
     await panel.unmount()
   })
 
-  test('the web dashboard owns agent orchestration and Claude only links to it', { options: { layout: 'default' } } as never, async ($, on) => {
-    await start($, on)
-    const panel = await openSettings($)
-    const frame = await drawn(panel)
-    expect(frame).toContain('settings-card-system')
-    await panel.press({ key: 'settings-card-system' })
-    expect(await panel.find({ key: 'settings-system-panel' })).toBeDefined()
-    expect(await drawn(panel)).toContain('Painel')
-    expect((await drawn(panel))).not.toContain('http://localhost:3847/')
-    expect(frame).not.toContain('"key":"settings-card-orchestration"')
-    // The judge's key stays here: chat-local, and the dashboard has no place for it.
-    expect(frame).toContain('"key":"settings-card-judge"')
-    expect(frame).toContain('"key":"settings-card-effort"')
-    await panel.unmount()
-  })
-
-  test('System card starts the panel and keeps Report in header', { options: { layout: 'default' } } as never, async ($, on) => {
+  test('More settings opens the web panel on its settings page; Report stays in the header', { options: { layout: 'default' } } as never, async ($, on) => {
     const launches: string[][] = []
     const toasts: string[] = []
     on('process.run', (_$, e) => {
@@ -4179,13 +4123,14 @@ describe('language and the fxmind theme', () => {
     on('session.cwd', () => ({ value: '.' }) as never)
     await start($, on)
     const panel = await openSettings($)
-    expect(await drawn(panel)).toContain('Report')
-    expect(await drawn(panel)).toContain('settings-card-system')
-    await panel.press({ key: 'settings-card-system' })
-    expect(await panel.find({ key: 'settings-system-panel' })).toBeDefined()
-    await panel.press({ key: 'settings-system-panel' })
+    const frame = await drawn(panel)
+    expect(frame).toContain('Report')
+    expect(frame).not.toContain('settings-card-')
+    expect(frame).not.toContain('http://localhost:3847/')
+    await panel.press({ key: 'settings-web' })
     await new Promise(resolve => setTimeout(resolve, 100))
-    if (!launches.some(argv => argv[0] === 'fxmind' && argv[1] === 'panel-open' && argv[2] === '--cwd')) throw new Error('System click result: ' + JSON.stringify({ launches, toasts }))
+    // The plugin's own CLI is the first candidate (fxmindCandidates).
+    if (!launches.some(argv => argv[0] === 'node' && argv[1]!.split('\\').join('/').endsWith('/scripts/fxmind-cli.js') && argv[2] === 'panel-open' && argv.join(' ').includes('--page settings'))) throw new Error('More settings click result: ' + JSON.stringify({ launches, toasts }))
     await panel.unmount()
   })
 
@@ -4206,7 +4151,7 @@ describe('language and the fxmind theme', () => {
       expect((await band.find({ key: 'dash-settings' }))?.text).toBe('Settings')
       await band.press({ key: 'dash-settings' })
       const panel = await drawn(band)
-      expect(panel).toContain('"key":"settings-card-effort"')
+      expect(panel).toContain('"key":"settings-row-effort"')
       // No layer stretched over the panel (right or bottom pinned); the one empty anchor box is nothing to stack.
       expect(panel).not.toMatch(/"position":"absolute"[^}]*"(?:right|bottom)":0/)
       await band.unmount()
