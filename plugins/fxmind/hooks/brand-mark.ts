@@ -11,36 +11,19 @@ export const MARK_SVG =
   '<text x="50" y="60" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="27" font-weight="800" letter-spacing="1" fill="#fff">FX</text>' +
   '</mask></defs><g mask="url(#kem)"><rect width="100" height="100" fill="#a79cf7"/></g></svg>'
 
-// Shared texture for all FXMIND panels. Coordinates follow the *visible*
-// panel, not a large off-screen SVG. The SDK clips absolute layers to the
-// actual Box; a 448px high image hid the watermark in a ~130px modal.
-const MARK_INNER = MARK_SVG.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('fill="#a79cf7"', 'fill="#ffffff"')
-
+// Shared background for all FXMIND panels: only a faint wash of the theme's accent toward the right edge. The dots,
+// circuit lines and the tilted mark it used to carry sat behind labels and buttons and fought their colours, so the
+// panels are now a flat surface; text always lies on one even tone.
 const textureCache = new Map<string, string>()
 
-/** Compact, theme-aware microcircuit texture, consistent across every view. */
+/** A quiet, theme-aware wash, the same across every view. Nothing in it is drawn behind text at more than 6%. */
 export function textureSvg(width: number, height: number, accent = '#92b9a8'): string {
   const key = `${width}:${height}:${accent}`
   const cached = textureCache.get(key)
   if (cached) return cached
-  const logoSize = Math.min(106, Math.round(height * .72))
-  const x = width - logoSize - 48
-  const y = Math.round((height - logoSize) / 2)
-  const circuits = Array.from({ length: 18 }, (_, i) => {
-    const cx = 12 + i * 54
-    const cy = (i * 37 + 16) % height
-    const nx = cx + 26
-    const ny = (cy + (i % 2 ? 19 : -16) + height) % height
-    return `<path d="M${cx} ${cy}L${nx} ${ny}l19 ${i % 2 ? 8 : -9}" fill="none" stroke="#d0e9db" stroke-opacity=".36" stroke-width=".8"/><circle cx="${cx}" cy="${cy}" r="1.25" fill="#e0f7eb" fill-opacity=".55"/><circle cx="${nx}" cy="${ny}" r=".75" fill="#e0f7eb" fill-opacity=".46"/>`
-  }).join('')
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMaxYMid slice">` +
-    '<defs><pattern id="fxdots" width="10" height="10" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r=".65" fill="#e5f5e9" opacity=".37"/></pattern>' +
-    `<linearGradient id="fxwash"><stop stop-color="${accent}" stop-opacity=".015"/><stop offset=".48" stop-color="${accent}" stop-opacity=".075"/><stop offset="1" stop-color="${accent}" stop-opacity=".22"/></linearGradient>` +
-    '<radialGradient id="fxhalo"><stop stop-color="#f4fff6" stop-opacity=".19"/><stop offset="1" stop-color="#e2ffe8" stop-opacity="0"/></radialGradient></defs>' +
-    `<rect width="${width}" height="${height}" fill="url(#fxwash)"/><rect width="${width}" height="${height}" fill="url(#fxdots)"/>` +
-    `<g>${circuits}</g><ellipse cx="${Math.round(width * .84)}" cy="${Math.round(height * .5)}" rx="${Math.round(width * .36)}" ry="${Math.round(height * .85)}" fill="url(#fxhalo)"/>` +
-    `<svg x="${x}" y="${y}" width="${logoSize}" height="${logoSize}" viewBox="0 0 100 100" opacity=".30"><g transform="rotate(-12 50 50)">${MARK_INNER}</g></svg>` +
-    '</svg>'
+    `<defs><linearGradient id="fxwash"><stop offset=".55" stop-color="${accent}" stop-opacity="0"/><stop offset="1" stop-color="${accent}" stop-opacity=".06"/></linearGradient></defs>` +
+    `<rect width="${width}" height="${height}" fill="url(#fxwash)"/></svg>`
   if (textureCache.size >= 16) textureCache.clear()
   textureCache.set(key, svg)
   return svg

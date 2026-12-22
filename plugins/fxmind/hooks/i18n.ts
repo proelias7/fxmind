@@ -41,6 +41,9 @@ const PT: Record<string, string> = {
   // Short labels used by the compact settings panel.
   Handoff: 'Transferir', Updates: 'Atualizar', Bug: 'Report', System: 'Sistema', Memory: 'Memórias',
   Economy: 'Economia', 'Save tokens': 'Economizar',
+  // The everyday panel: three rows and the way to the web panel for the rest.
+  Refiner: 'Refinador', 'Keep model': 'Manter modelo', 'More settings ↗': 'Mais configurações ↗',
+  'fxmind: settings opened in the browser': 'fxmind: configurações abertas no navegador',
 
   // Settings: header and rows.
   '← Back': '← Voltar', Back: 'Voltar', Next: 'Avançar', Done: 'Concluir', Skip: 'Pular', Save: 'Salvar', Go: 'Ir',

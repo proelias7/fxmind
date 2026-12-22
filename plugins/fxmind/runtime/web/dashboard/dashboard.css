@@ -60,6 +60,7 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
 .page-head { display: flex; align-items: center; gap: 16px; margin-bottom: 28px; }
 .page-head h1 { margin-right: auto; font-size: 32px; font-weight: 800; letter-spacing: -.035em; line-height: 1.1; }
 .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px 16px; }
+.switches { display: flex; flex-wrap: wrap; gap: 12px 24px; }
 
 /* orchestration: the map edits the routing; the inspector follows the selection */
 .flow { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 36px; align-items: center; margin-top: 32px; padding-top: 32px; border-top: 1px solid var(--line); }

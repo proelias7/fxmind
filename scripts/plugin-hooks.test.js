@@ -26,13 +26,11 @@ test("Orchestration does not access unsupported Claude host APIs directly", () =
   assert.doesNotMatch(source, /\$\.fs\.stat\(/);
 });
 
-test("Settings opens before loading slow project config and CLI skills", () => {
+test("Settings opens first, then takes in what the web panel saved", () => {
   const source = read("effort.tsx");
   const settings = source.slice(source.indexOf("async function openPluginSettings("));
   assert.ok(settings.indexOf("await update($, settingsOpen, () => true)") <
-            settings.indexOf("void loadInstalledSkills($)"));
-  assert.ok(settings.indexOf("await update($, settingsOpen, () => true)") <
-            settings.indexOf("void readProjectOrchestrationConfig($)"));
+            settings.indexOf("void pullWebSettings($)"));
 });
 
 test("Claude plugin never renders or submits Gate V again", () => {
@@ -44,26 +42,19 @@ test("Claude plugin never renders or submits Gate V again", () => {
   assert.doesNotMatch(config,/verify and review \(Gate V\)/);
 });
 
-test("All settings pages share a full-panel FXMIND texture", () => {
+test("The settings panel is one flat surface: nothing drawn behind its rows", () => {
   const ui = read("effort.tsx");
   const art = read("brand-mark.ts");
-  assert.match(ui, /textureLayer\(\{ Box, Svg \}, [\x27"]settings[\x27"], true\)/);
-  // Sized to the band: the desktop draws nothing for an Svg wider than its box.
-  assert.match(ui, /textureSvg\(width, height, BRAND_EDGE\)/);
-  assert.match(ui, /const width = fitPx\(960\)/);
-  assert.match(art, /TEXTURE_TALL_SVG = textureSvg\(960, 160\)/);
-  assert.match(art, /fxdots/);
+  const panel = ui.slice(ui.indexOf('<Box key="settings" position="relative"'), ui.indexOf("// A repository with no .fxmind: the band offers"));
+  assert.ok(panel.length > 0);
+  for (const layer of ["textureLayer(", "introLayer(", "PANEL_GLOW_SVG", "position=\"absolute\""]) assert.ok(!panel.includes(layer), layer);
+  // The shared texture is a faint wash only: no dots, circuit lines or mark behind labels.
+  const texture = art.slice(art.indexOf("export function textureSvg("));
+  assert.doesNotMatch(texture, /fxdots|<circle|<path|MARK/);
 });
-test("Cards remain dark; only primary actions are light and readable on hover", () => {
+test("Primary actions are light and readable on hover; choices are one click", () => {
   const ui = read("effort.tsx");
-  const overview = ui.slice(ui.indexOf('key="settings-cards"'), ui.indexOf('key={`settings-${card}`}', ui.indexOf('key="settings-cards"')));
-  assert.match(overview, /backgroundColor=\{term \? DASH_BG : DASH_HEAD\}/);
-  assert.match(overview, /borderColor=\{DASH_EDGE\}/);
-  assert.match(overview, /backgroundColor: CARD_HOVER, borderColor: CARD_HOVER_EDGE/);
-  assert.match(overview, /rowIconSvg\(c\.id, ACCENT\)/);
-  assert.match(overview, /color=\{DASH_TEXT\} bold/);
-  assert.doesNotMatch(overview, /#292220|#30262c|#f3f8f4/);
-  const action = ui.slice(ui.indexOf('const panelAction ='), ui.indexOf('const skillNames ='));
+  const action = ui.slice(ui.indexOf('const panelAction ='), ui.indexOf('const checking = await read($, updateCheck)'));
   // Primary: white with dark ink. Quiet (secondary): an outline with light ink.
   assert.match(action, /backgroundColor=\{quiet \? '#ffffff0a' : '#f5f8f5'\}/);
   assert.match(action, /color=\{quiet \? DASH_TEXT : '#0b1610'\} bold=\{!quiet\}/);
@@ -71,11 +62,9 @@ test("Cards remain dark; only primary actions are light and readable on hover", 
   // Looking for updates is secondary: a white "Updates" read as "an update is waiting".
   assert.match(ui, /panelAction\("settings-check-update", "Check for updates", \(\) => checkUpdateNow\(\$\), undefined, true\)/);
   assert.match(ui, /panelAction\("settings-update", "Update " \+ checking\.slice\(6\)/);
-  for (const key of ["settings-check-update", "settings-back", "settings-save"]) {
-    assert.ok(ui.includes('panelAction(') && ui.includes(key), key);
-  }
-  assert.match(ui, /<Button key=\{"settings-model-" \+ c.value\} variant="secondary"/);
-  assert.doesNotMatch(ui, /panelAction\("settings-model-"/);
+  assert.match(ui, /panelAction\("settings-save", "Save"/);
+  // A short choice is a row of buttons, the one in force boxed.
+  assert.match(ui, /<Button key=\{`\$\{key\}-\$\{o.value\}`\} variant="secondary"/);
 });
 
 test("Handoff CTA stays white and text stays dark, while Compact remains secondary", () => {
@@ -87,48 +76,19 @@ test("Handoff CTA stays white and text stays dark, while Compact remains seconda
 });
 
 
-test("FXMIND texture SVG is visibly nonempty at modal dimensions", async () => {
-  const { textureSvg } = require('../plugins/fxmind/hooks/brand-mark.ts');
-  const sharp = require('sharp');
-  const svg = textureSvg(960, 160, '#9d5642');
-  const { data, info } = await sharp(Buffer.from(svg)).extract({ left: 180, top: 15, width: 760, height: 130 }).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
-  let visible = 0;
-  for (let i = 3; i < data.length; i += info.channels) if (data[i] > 24) visible++;
-  assert.ok(visible / (info.width * info.height) > .10, 'texture should cover a visible portion of the actual modal area');
-  assert.match(svg, /fxdots/);
-  assert.match(svg, /#9d5642/);
-});
-
-
-test("Agents settings render per-role CLI and model pickers and a custom ID input", () => {
-  const ui = read("effort.tsx");
-  assert.match(ui, /settings-orch-model-/);
-  assert.match(ui, /orchestrationModelOptions\(provider\)/);
-  assert.match(ui, /onSelect: v => setRuleProvider\(idx, v\)/);
-  assert.match(ui, /setRuleModel\(idx, v === MODEL_DEFAULT \? null : v\)/);
-  assert.match(ui, /model: r.provider === nextProvider \? r.model : null/);
-  assert.match(ui, /settings-orch-model-role/);
-  assert.match(ui, /settings-orch-model-id/);
-  assert.match(ui, /sanitizeOrchestrationModel\(v\)/);
-  assert.match(ui, /writeProjectOrchestrationConfig\(\$, savedOrch\)/);
-});
-
-test("Claude settings expose only chat preferences and a real link to management dashboard", () => {
+test("Chat panel keeps only everyday settings and opens the web panel for the rest", () => {
   const source = read("effort.tsx");
-  const cards = source.slice(source.indexOf("const CARDS:"), source.indexOf("const MODEL_CHOICES", source.indexOf("const CARDS:")));
-  // Judge stays: its key and test are chat-local and the web dashboard has no place for them.
-  for (const title of ["Prompt", "Effort", "Model", "Judge", "Handoff", "Customize", "System"]) assert.ok(cards.includes("title: '" + title + "'"));
-  for (const legacy of ["title: 'Agents'", "title: 'fxmind'"]) assert.ok(!cards.includes(legacy));
-  assert.match(source, /card === 'system'/);
-  assert.match(source, /settings-system-panel/);
-  assert.match(source, /const args = \['panel-open', '--cwd', dir\]/);
+  const panel = source.slice(source.indexOf('<Box key="settings" position="relative"'), source.indexOf("// A repository with no .fxmind: the band offers"));
+  for (const row of ["settings-row-effort", "settings-row-model", "settings-row-refine", "settings-web", "settings-close"]) assert.ok(panel.includes(row), row);
+  // Moved to the web panel.
+  for (const gone of ["settings-floor", "settings-judge", "settings-skill", "settings-theme", "settings-cold", "settings-orch", "settings-card-"]) assert.ok(!panel.includes(gone), gone);
+  assert.match(source, /\['panel-open', '--cwd', dir, '--page', 'settings'\]/);
   // The CLI is found without PATH too (npm's global bin is often off PATH on Windows).
-  assert.match(source, /runFxmind\(\$, args, \{ timeoutMs: 25_000 \}\)/);
   assert.match(source, /export function fxmindCandidates\(/);
-  assert.match(source, /settings-check-update/);
-  assert.doesNotMatch(source, /<Link href="http:\/\/localhost:3847\/" label="Painel"/);
   assert.match(source, /label="Report"/);
-  assert.doesNotMatch(source.slice(source.indexOf("card === 'fxmind' ?"), source.indexOf("card === 'effort' ?", source.indexOf("card === 'fxmind' ?"))), /settings-project-setup|settings-fxmind-/);
+  // Web and chat share ~/.fxmind/mod-settings.json.
+  assert.match(source, /\.fxmind\/mod-settings\.json/);
+  assert.match(source, /await pushWebSettings\(\$\)/);
 });
 
 test("Every Svg in the mod has a non-empty alt: the desktop app draws nothing for alt=\"\"", () => {

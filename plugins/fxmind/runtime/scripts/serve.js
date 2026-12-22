@@ -21,6 +21,7 @@ const panelBuild = require("./lib/panel-build");
 const panelSubagents = require("./lib/panel-subagents");
 const panelProviders = require("./lib/panel-providers");
 const panelOrchestration = require("./lib/panel-orchestration");
+const panelModSettings = require("./lib/panel-mod-settings");
 const orchestrationBroker = require("./lib/orchestration-client");
 
 let workspaceRoot = panel.bindWorkspaceRoot(process.env.FXMIND_TARGET || process.cwd(), { exact: true });
@@ -325,6 +326,22 @@ async function handleApi(req, res, url) {
         ...panelCli.putAgentSettings(body),
         clis: panelCli.scanCli({ quick: true }),
       });
+    } catch {
+      return sendJson(res, 400, { error: "invalid JSON body" });
+    }
+  }
+
+  // The chat mod's advanced settings (the mod keeps only everyday ones in its own panel).
+  if (req.method === "GET" && pathname === "/api/settings/mod") {
+    return sendJson(res, 200, panelModSettings.getModSettings());
+  }
+
+  if (req.method === "PUT" && pathname === "/api/settings/mod") {
+    try {
+      const body = await readBody(req);
+      const result = panelModSettings.putModSettings(body);
+      if (!result.ok) return sendJson(res, result.status || 400, { error: result.error });
+      return sendJson(res, 200, result);
     } catch {
       return sendJson(res, 400, { error: "invalid JSON body" });
     }

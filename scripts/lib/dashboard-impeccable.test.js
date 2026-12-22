@@ -26,7 +26,7 @@ test("Dashboard: flat pages, no cards inside cards and a single save bar",()=>{
  assert.match(html,/id="savebar" hidden/);
  assert.equal((html.match(/data-action="save"/g)||[]).length,1);
  assert.match(js,/function syncSavebar\(\)/);
- assert.match(js,/\$\('#savebar'\)\.hidden = !\(d\.orchestration \|\| d\.agent \|\| d\.subagents \|\| d\.providers\.length\)/);
+ assert.match(js,/\$\('#savebar'\)\.hidden = !\(d\.orchestration \|\| d\.agent \|\| d\.subagents \|\| d\.mod \|\| d\.providers\.length\)/);
 });
 
 test("Dashboard: selects have a keyboard-accessible overlay instead of native UI",()=>{
@@ -77,12 +77,13 @@ test("Dashboard: build contains every source file",()=>{
  }
 });
 
-test("Impeccable: Claude System card launches panel and all cards follow theme",()=>{
+test("Impeccable: chat panel opens the web settings, which hold the chat's advanced options",()=>{
  const text=fs.readFileSync(path.join(root,"plugins/fxmind/hooks/effort.tsx"),"utf8");
- assert.match(text,/card === 'system'/);
- assert.match(text,/settings-system-panel/);
+ assert.match(text,/panelAction\('settings-web', 'More settings ↗', \(\) => openWebSettings\(\$\)\)/);
  assert.doesNotMatch(text,/settings-dashboard-link/);
- assert.match(text,/backgroundColor=\{term \? DASH_BG : DASH_HEAD\}/);
- assert.match(text,/hover=\{\{ backgroundColor: CARD_HOVER, borderColor: CARD_HOVER_EDGE \}\}/);
  assert.match(text,/label="Report"/);
+ const js=source("dashboard.js");
+ assert.match(js,/function modSettings\(group\)/);
+ for(const part of ["Chat · Esforço","Chat · Juiz","Chat · Handoff e alertas","Chat · Aparência"]) assert.ok(js.includes(part),part);
+ assert.match(js,/\['mod','\/settings\/mod'\]/);
 });
