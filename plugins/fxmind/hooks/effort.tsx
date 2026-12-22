@@ -2176,6 +2176,8 @@ function rawSettings(): Record<string, string> {
 // panel changed since is taken in (a /fxmind-refine or /config change made here is not undone by an older file).
 let webSettingsSeen = ''
 let webSettingsLast: Record<string, string> | null = null
+// When the web panel last saved a TypeSafe key (it writes jev.env itself): kept in the shared file across our writes.
+let webKeyMark = ''
 async function webSettingsPath($: EngineInterface): Promise<string | undefined> {
   const home = (await envUserProfile($)) ?? (await envHome($))
   return home ? `${home}/.fxmind/mod-settings.json` : undefined
@@ -2186,7 +2188,7 @@ async function pushWebSettings($: EngineInterface) {
   const path = await webSettingsPath($)
   if (!path) return
   const values = rawSettings()
-  const text = JSON.stringify(values, null, 2) + '\n'
+  const text = JSON.stringify(webKeyMark ? { ...values, keySavedAt: webKeyMark } : values, null, 2) + '\n'
   if (text === webSettingsSeen) return
   await $.fs.write(path, text)
   webSettingsSeen = text
@@ -2227,6 +2229,15 @@ async function pullWebSettings($: EngineInterface) {
   const file = parseWebSettings(text)
   webSettingsSeen = text
   if (!file) return
+  // A key pasted in the web panel: as with one pasted here, jev.env now wins over an older key in the settings.
+  if (file.keySavedAt && file.keySavedAt !== webKeyMark) {
+    webKeyMark = file.keySavedAt
+    await $.store.set('keyFromFile', true)
+    keyFromFile = true
+    askJevFile = undefined
+    warned.clear()
+    await update($, judgeDown, () => null)
+  }
   const changes = webSettingChanges(file, webSettingsLast, rawSettings())
   webSettingsLast = file
   if (!Object.keys(changes).length) return
@@ -5362,7 +5373,7 @@ Saved to ${out}.md and .json` }
                 {panelAction('settings-web', 'More settings ↗', () => openWebSettings($))}
                 {systemUpdate}
               </Box>
-              {uninstallButton($, themedEls($.ui.resolve(e)))}
+              {uninstallButton($, isPlain(e) ? { ...themedEls($.ui.resolve(e)), Svg: undefined } as never : themedEls($.ui.resolve(e)))}
             </Box>
           )}
         </Box>

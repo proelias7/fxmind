@@ -2449,7 +2449,8 @@ describe('settings panel', () => {
       return { value: e.value } as never
     })
     const files: Record<string, string> = { 'C:/Users/x/.fxmind/jev.env': 'OTHER=1\n' }
-    const at = (path: string) => path.split('\\').join('/')
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
     on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
     on('fs.write', (_$, e) => {
       files[at(e.path)] = e.text
@@ -2648,6 +2649,8 @@ describe('terminal bands', () => {
       return { value: { isCopied: true } } as never
     })
     await start($, on)
+    // The refiner's mode lives in the module and earlier tests change it: start from a known one.
+    await $.command.run({ command: 'fxmind-refine', args: 'auto' } as never)
     const guide = await $.ui.mount(at(36))
     await guide.press({ key: 'setup-close' })
     await guide.unmount()
@@ -4020,13 +4023,16 @@ describe('language and the fxmind theme', () => {
       return { value: e.value } as never
     })
     const files: Record<string, string> = {}
-    const at = (path: string) => path.split('\\').join('/')
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
     on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
     on('fs.write', (_$, e) => {
       files[at(e.path)] = e.text
       return { value: undefined } as never
     })
-    await start($, on)
+    on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
+    on('command.register', () => ({ value: undefined }) as never)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await mocked.advance(16_000)
     // No file yet: the chat writes the settings in force for the web panel to show.
     const path = 'C:/Users/x/.fxmind/mod-settings.json'
@@ -4036,6 +4042,37 @@ describe('language and the fxmind theme', () => {
     expect(set).toContainEqual({ key: 'fxmind.language', value: 'pt-BR' })
     expect(set).toContainEqual({ key: 'fxmind.coldAt', value: '200' })
     setLanguage('en')
+  })
+
+  test('a TypeSafe key pasted in the web panel wins over an older one in the settings', { options: { judge: 'jev', typesafeKey: 'old-key', language: 'en' } } as never, async ($, on) => {
+    engine(on, { USERPROFILE: 'C:/Users/x' })
+    const mocked = mock.clock(on)
+    judgeSays(on, '{"model":"opus","effort":"low","why":"x"}')
+    const auth: (string | undefined)[] = []
+    on('http.fetch', (_$, e) => {
+      // Only Jev's calls: the update check fetches too.
+      if (e.url.includes('typesafe.ai')) auth.push((e.init?.headers as Record<string, string> | undefined)?.authorization)
+      return { value: { status: 200, ok: true, headers: {}, text: jevReply('low') } }
+    })
+    on('config.set', (_$, e) => ({ value: e.value }) as never)
+    const files: Record<string, string> = {}
+    // Off Windows a 'C:/…' path is taken as relative and comes back under the current folder: keyed from the drive.
+    const at = (path: string) => path.split('\\').join('/').replace(/^.*(?=C:\/)/, '')
+    on('fs.read', (_$, e) => ({ value: files[at(e.path)] ?? '' }) as never)
+    on('fs.write', (_$, e) => {
+      files[at(e.path)] = e.text
+      return { value: undefined } as never
+    })
+    on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
+    on('command.register', () => ({ value: undefined }) as never)
+    await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    await mocked.advance(16_000)
+    const path = 'C:/Users/x/.fxmind/mod-settings.json'
+    files['C:/Users/x/.fxmind/jev.env'] = 'FXMIND_JEV_API_KEY="web-key"\n'
+    files[path] = JSON.stringify({ ...JSON.parse(files[path]!), keySavedAt: '1' })
+    await mocked.advance(16_000)
+    await $.prompt.submit({ text: 'debug this race condition', wait: false, origin: { kind: 'composer' } })
+    expect(auth).toEqual(['Bearer web-key'])
   })
 
   test('the fxmind theme turns the violets to the site mint and the dark panels to its ink', () => {
@@ -4092,7 +4129,8 @@ describe('language and the fxmind theme', () => {
     expect(frame).not.toContain('http://localhost:3847/')
     await panel.press({ key: 'settings-web' })
     await new Promise(resolve => setTimeout(resolve, 100))
-    if (!launches.some(argv => argv[0] === 'fxmind' && argv[1] === 'panel-open' && argv.includes('--page') && argv.includes('settings'))) throw new Error('More settings click result: ' + JSON.stringify({ launches, toasts }))
+    // The plugin's own CLI is the first candidate (fxmindCandidates).
+    if (!launches.some(argv => argv[0] === 'node' && argv[1]!.split('\\').join('/').endsWith('/scripts/fxmind-cli.js') && argv[2] === 'panel-open' && argv.join(' ').includes('--page settings'))) throw new Error('More settings click result: ' + JSON.stringify({ launches, toasts }))
     await panel.unmount()
   })
 

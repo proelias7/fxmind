@@ -31,5 +31,9 @@ describe("chat mod settings shared with the web panel", () => {
     assert.equal(result.hasKey, true);
     assert.equal(result.settings.judge, "jev");
     assert.match(fs.readFileSync(path.join(home, ".fxmind", "jev.env"), "utf8"), /FXMIND_JEV_API_KEY="tk-123"/);
+    const mark = JSON.parse(fs.readFileSync(settingsPath(home), "utf8")).keySavedAt;
+    assert.match(mark, /^\d+$/);
+    assert.equal(putModSettings({ settings: { theme: "rose" } }, home).ok, true);
+    assert.equal(JSON.parse(fs.readFileSync(settingsPath(home), "utf8")).keySavedAt, mark);
   });
 });

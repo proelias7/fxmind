@@ -86,6 +86,9 @@ function putModSettings(body = {}, home) {
   if (bad.length) return { ok: false, status: 400, error: "Valor inválido: " + bad.map(([n]) => n).join(", ") };
   const file = settingsPath(home);
   const next = { ...getModSettings(home).settings };
+  // Tells the mod a key was saved here (see its keyFromFile), and survives later saves.
+  const { keySavedAt } = readJson(file);
+  if (typeof keySavedAt === "string") next.keySavedAt = keySavedAt;
   for (const [name, value] of Object.entries(incoming)) {
     next[name] = name === "handoffSkill" ? String(value).trim().replace(/^\//, "") : String(value);
   }
@@ -96,6 +99,7 @@ function putModSettings(body = {}, home) {
     try { before = fs.readFileSync(keyPath(home), "utf8"); } catch { /* new file */ }
     fs.writeFileSync(keyPath(home), withJevKey(before, key), { mode: 0o600 });
     if (next.judge !== "jev") next.judge = "jev";
+    next.keySavedAt = String(Date.now());
   }
   fs.writeFileSync(file, JSON.stringify(next, null, 2) + "\n");
   return { ok: true, ...getModSettings(home) };
