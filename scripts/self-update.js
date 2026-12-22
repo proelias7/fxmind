@@ -112,6 +112,9 @@ function updateGlobalInstall(run = runNpm) {
     const locked = isLockedFolderError(error.stderr || error.message);
     const reason = locked ? "a file of the current install is locked (EBUSY)" : lastLine(error.message);
     console.log(`[Self-update] default global install failed (${reason}).`);
+    // Background auto-update: a busy file (e.g. a running MCP) is retried later,
+    // not moved to another prefix the IDE config does not point at.
+    if (process.env.FXMIND_SELF_UPDATE_NO_FALLBACK === "1") throw error;
     console.log(`[Self-update] retrying into ${fallbackPrefix()} ...`);
     run(`npm install -g --prefix "${fallbackPrefix()}" ${GITHUB_PKG}`);
     return { prefix: fallbackPrefix(), locked };

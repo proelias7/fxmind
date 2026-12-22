@@ -9,6 +9,7 @@ const { installMcp, mcpLaunchWarnings } = require("../mcp-install");
 const fivemRcon = require("../fivem-rcon");
 const fxpilot = require("../fxpilot");
 const { installClaudePromptHook } = require("../prompt-context");
+const { mayRegisterClaude } = require("../lib/plugin-migration");
 
 function cursorHooksPresent(targetRoot) {
   return fs.existsSync(path.join(path.resolve(targetRoot), ".cursor", "hooks.json"));
@@ -125,10 +126,11 @@ function installProjectHooks(targetRoot) {
   }
 }
 
-function installProjectMcp(targetRoot, agents) {
+function installProjectMcp(targetRoot, agents, options = {}) {
   try {
     // From the plugin: Claude Code gets fxmind's MCP from the plugin, never from the project's .mcp.json.
-    const agentIds = agents.map((agent) => agent.id).filter((id) => !(id === "claude" && fromClaudePlugin()));
+    const claude = !fromClaudePlugin() && mayRegisterClaude(targetRoot, "mcp", options);
+    const agentIds = agents.map((agent) => agent.id).filter((id) => id !== "claude" || claude);
     if (!agentIds.length) return { changed: false };
     const result = installMcp(targetRoot, { agentIds, prune: !fromClaudePlugin() });
     const changedItems = (result.installed || []).filter((item) => item.changed);
@@ -243,17 +245,19 @@ function retireLegacyClaudeSetup(targetRoot) {
 
 function installProjectCursorIntegration(targetRoot, options, agents, packs = []) {
   let changed = false;
-  if (fromClaudePlugin()) {
+  // Not in a background update: retiring the old setup edits the user's Claude settings, which
+  // only a setup the user started does.
+  if (fromClaudePlugin() && process.env.FXMIND_AUTO_UPDATE_CHILD !== "1") {
     changed = retireLegacyClaudeSetup(targetRoot).changed || changed;
   }
   if (shouldInstallHooks(options, agents)) {
     changed = installProjectHooks(targetRoot).changed || changed;
   }
-  if (shouldInstallClaudeHook(options, agents)) {
+  if (shouldInstallClaudeHook(options, agents) && mayRegisterClaude(targetRoot, "hooks", options)) {
     changed = installProjectClaudeHook(targetRoot).changed || changed;
   }
   if (shouldInstallMcp(options, agents)) {
-    changed = installProjectMcp(targetRoot, agents).changed || changed;
+    changed = installProjectMcp(targetRoot, agents, options).changed || changed;
   }
   if (shouldRefreshFivem(options, packs)) {
     changed = installProjectFivem(targetRoot).changed || changed;

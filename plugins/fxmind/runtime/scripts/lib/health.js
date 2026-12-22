@@ -133,7 +133,9 @@ function checkSetup(root, report, options) {
           const what = legacy
             ? "Claude prompt hook uses `fxmind context --hook`, which fails when npm's global bin is not on PATH"
             : "Claude prompt hook or its files are missing";
-          if (options.fix) {
+          // A background update run by the plugin leaves .claude/settings.json alone.
+          const background = process.env.FXMIND_PLUGIN_RUNTIME === "1" && process.env.FXMIND_AUTO_UPDATE_CHILD === "1";
+          if (options.fix && !background) {
             promptContext.installClaudePromptHook(root);
             report("setup", "fixed", `${what}: reinstalled`);
           } else {
