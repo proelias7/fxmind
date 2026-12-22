@@ -386,7 +386,7 @@ async function main() {
     let claudeMod = null;
     if (agents.some((agent) => agent.id === "claude") && !options.noPlugin &&
         !process.env.NODE_TEST_CONTEXT && process.env.FXMIND_SKIP_PLUGIN !== "1" &&
-        process.env.FXMIND_PLUGIN_RUNTIME !== "1") {
+        process.env.FXMIND_PLUGIN_RUNTIME !== "1" && process.env.FXMIND_AUTO_UPDATE_CHILD !== "1") {
       claudeMod = require("./plugin-cli").ensureClaudeMod();
     }
     let integrationsChanged = false;

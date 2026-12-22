@@ -4,9 +4,9 @@ Refresh **installed knowledge packs**, **Agent Skills**, **pack templates**, and
 
 This mode runs the fxmind CLI — it does **not** edit memories, `memory/_index.md`, or `graph/knowledge-graph.json`.
 
-### Session notifier (Cursor)
+### Automatic update
 
-On new Cursor sessions, the `sessionStart` hook may inject context when a newer fxmind version or layout is available. The agent should **ask the user** (AskQuestion) whether to update. If the user already confirmed in chat, skip asking and go to Step 2.
+fxmind normally updates itself in the background (MCP start and Cursor `sessionStart`), so this mode is only needed to force an update now, or when automatic updates are off (`"autoUpdate": false` in `.fxmind/packs.json` or `FXMIND_NO_AUTO_UPDATE=1`). If the agent was told an automatic update failed, run Step 2. The last outcome is in `~/.fxmind/auto-update.log`.
 
 ### Step 1 — Verify install
 

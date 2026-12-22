@@ -614,12 +614,15 @@ function buildMemoryIndex(targetRoot) {
   const memories = listMemories(targetRoot);
   const validation = validateMemories(targetRoot, { checkPaths: true });
   const duplicates = findMemoryDuplicates(targetRoot);
+  const factTopics = atomic.listFactTopics(targetRoot);
 
   return {
     schemaVersion: SCHEMA_VERSION,
     generatedAt: new Date().toISOString(),
     count: memories.length,
     memories,
+    factCount: factTopics.reduce((sum, item) => sum + item.facts, 0),
+    factTopics,
     duplicates,
     validation: {
       ok: validation.ok,
@@ -634,9 +637,12 @@ function writeMemoryIndex(targetRoot) {
     const index = buildMemoryIndex(targetRoot);
     const outPath = memoryIndexWritePath(targetRoot);
     writeJson(outPath, index);
+    // Learned topics live in atoms.json: list them in _index.md too.
+    try { atomic.syncFactIndex(targetRoot); } catch { /* the index stays usable without the block */ }
     return {
       path: path.relative(path.resolve(targetRoot), outPath).replace(/\\/g, "/"),
       count: index.count,
+      facts: index.factCount,
       duplicates: index.duplicates.length,
       validation: index.validation,
     };

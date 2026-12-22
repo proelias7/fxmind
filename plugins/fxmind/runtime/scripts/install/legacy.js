@@ -189,9 +189,14 @@ function parseUpdatedTimestamp(value) {
   return Number.isNaN(parsed) ? 0 : parsed;
 }
 
+/** _index.md without the generated "Learned facts" block, which `fxmind graph` writes back. */
+function withoutLearnedBlock(content) {
+  return content.replace(/<!-- fxmind:learned-facts:start -->[\s\S]*?<!-- fxmind:learned-facts:end -->/g, "");
+}
+
 function parseIndexRows(content) {
   const rows = new Map();
-  const lines = content.split(/\r?\n/);
+  const lines = withoutLearnedBlock(content).split(/\r?\n/);
 
   for (const line of lines) {
     if (!line.startsWith("|") || line.includes("Topic |") || line.includes("---")) {
@@ -257,7 +262,7 @@ function mergeIndexTables(targetRoot, relativeDestDir, legacyDirs) {
     }
   }
 
-  const header = fs.readFileSync(indexPath, "utf8").split(/\r?\n/);
+  const header = withoutLearnedBlock(fs.readFileSync(indexPath, "utf8")).split(/\r?\n/);
   const preamble = [];
   for (const line of header) {
     preamble.push(line);

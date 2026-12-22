@@ -368,7 +368,7 @@ Also installs `.cursor/rules/fxmind-auto-task.mdc` (`alwaysApply`) and adds sess
 | `drift-watcher` | Detects stale memories; rebuilds JSON graph after memory edits |
 | `learn-prompt` | Reminds to finish Gate C (once; skipped on user stop/abort) |
 | `graph-freshness` | On session start, rebuilds stale `knowledge-graph.json` + index |
-| `update-notifier` | On session start, prompts agent to offer `fxmind --update -y` when a newer version exists |
+| `update-notifier` | On session start, starts the [automatic update](#automatic-update) when due and reports the last one (with automatic updates off, offers `fxmind --update -y`) |
 | `pre-commit` (git) | Blocks commit when a staged (non-deleted) file is missing but still listed in a memory `paths[]` |
 
 ```bash
@@ -481,11 +481,24 @@ The server speaks MCP **2026-07-28** (stateless: `server/discover`, per-request 
 
 Skip with `--no-mcp`. Refresh with `fxmind --update -y` (copies only files that differ from this CLI, then stamps `cliVersion` in `.fxmind/packs.json`) or `fxmind hooks install`. If everything already matches, it prints `Already up to date` and exits. Restart the MCP client after changes.
 
-### Auto update check (Cursor)
+### Automatic update
 
-When Cursor hooks are installed, `sessionStart` runs `.cursor/hooks/update-notifier.js` (at most one network check per 24h). If a newer fxmind version or project layout is available, the agent receives context to **tell you in chat** and ask (AskQuestion) whether to run `fxmind --update -y`. Memories are preserved; the agent runs the CLI only after you confirm.
+fxmind updates itself, including the global npm install. When the MCP server starts (any agent, also from the Claude Code plugin) and on Cursor's `sessionStart` hook, it checks the latest release on GitHub (at most one network check per 24h) and, when something is due, starts a **detached background process**:
 
-Opt out: set `"autoUpdateCheck": false` in `.fxmind/packs.json`, or `FXMIND_NO_UPDATE_CHECK=1`.
+- **Global install old or incomplete** (compared with the installed global version, not with the copy that is running): `npm install -g --prefix <its prefix> github:proelias7/fxmind`. A machine without a global fxmind never gets one, and a linked development checkout is left alone.
+- **Project behind** (its `cliVersion` in `.fxmind/packs.json` is older than the CLI): `fxmind --update -y --target <project>` refreshes skills, templates and hooks. It also runs after a global update. Memories, `atoms.json` and the knowledge graph are preserved.
+
+With the **Claude Code plugin**, the plugin stays the single install: the background run updates only the global package (when there is one, for other agents), and only the plugin's own runtime CLI refreshes the project. A background update never adds an `fxmind` server to `.mcp.json` or fxmind hooks to `.claude/settings.json`, never retires old registrations and never installs a Claude Code plugin. A `fxmind --update` you run yourself does not add them either while the plugin is enabled.
+
+Safety:
+
+- Before npm runs, the global package and its command shims are copied to `~/.fxmind/auto-update-backup`. If npm fails or leaves the install incomplete (on Windows, a file kept open by an IDE gives `EBUSY`/`EPERM`), the previous files are restored. A run that was killed is restored on the next start.
+- One update at a time per machine (`~/.fxmind/auto-update.lock`); output in `~/.fxmind/auto-update.log`, outcome in `~/.fxmind/auto-update.json`.
+- A failed attempt is retried after 6 h; it never moves fxmind to another npm prefix.
+- The outcome is told to the agent once: in the next session's context (Cursor) or appended to the first fxmind tool result. Restart the IDE/CLI to load the new MCP and hooks.
+- Nothing is updated from a read-only MCP (`FXMIND_MCP_READONLY`).
+
+Opt out of automatic updates (check and suggest only): `"autoUpdate": false` in `.fxmind/packs.json`, or `FXMIND_NO_AUTO_UPDATE=1`. Disable the check entirely: `"autoUpdateCheck": false` or `FXMIND_NO_UPDATE_CHECK=1`.
 
 ### fxpilot (FiveM runtime)
 

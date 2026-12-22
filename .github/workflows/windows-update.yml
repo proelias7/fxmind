@@ -1,0 +1,23 @@
+name: windows-update
+on:
+  pull_request:
+    paths:
+      - scripts/self-update.js
+      - scripts/lib/auto-update.js
+      - scripts/ci/windows-update-check.js
+      - .github/workflows/windows-update.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auto-update:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The plugin scenario runs this checkout's CLI on a project.
+      - run: npm ci --omit=optional --no-audit --no-fund
+      - run: node scripts/ci/windows-update-check.js

@@ -326,6 +326,120 @@ describe("source-grounded manual learning", () => {
     assert.equal(ids.length, 2);
   });
 
+  it("recovers an older-version legacy store even when atoms.json already exists", () => {
+    const legacy = path.join(root, ".fxmind", "graph", "manual-atoms.json");
+    const atoms = path.join(root, ".fxmind", "memory", "atoms.json");
+    const old = atomic.addFact(root, input());
+    const [record] = JSON.parse(fs.readFileSync(atoms, "utf8")).records;
+    delete record.learnedAt;
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    // The legacy store was written as v3 with the same record shape.
+    fs.writeFileSync(legacy, JSON.stringify({ version: 3, records: [record] }));
+    fs.unlinkSync(atoms);
+    const fresh = atomic.addFact(root, { ...input(), text: "Retrieving a vehicle goes through the retrieveVehicle function.", evidence: "function retrieveVehicle(plate)" });
+    // addFact merged the legacy fact into atoms.json and retired the legacy file.
+    assert.deepEqual(JSON.parse(fs.readFileSync(atoms, "utf8")).records.map((r) => r.id).sort(), [old.id, fresh.id].sort());
+    assert.equal(fs.existsSync(legacy), false);
+
+    // A legacy file next to an existing atoms.json is moved on the next index build.
+    fs.writeFileSync(legacy, JSON.stringify({ version: 3, records: [{ ...record, id: "fact:legacyonly" }] }));
+    const nodes = atomic.buildAtomic(root).nodes;
+    assert.ok(nodes.some((node) => node.id === "fact:legacyonly"));
+    assert.ok(JSON.parse(fs.readFileSync(atoms, "utf8")).records.some((r) => r.id === "fact:legacyonly"));
+    assert.equal(fs.existsSync(legacy), false);
+  });
+
+  it("refuses to overwrite atoms.json written by a newer fxmind", () => {
+    const atoms = path.join(root, ".fxmind", "memory", "atoms.json");
+    const future = JSON.stringify({ version: atomic.VERSION + 1, records: [] });
+    fs.writeFileSync(atoms, future);
+    assert.throws(() => atomic.addFact(root, input()), /newer fxmind/);
+    assert.equal(fs.readFileSync(atoms, "utf8"), future);
+  });
+
+  it("re-indexes when atoms.json changes outside this process (git pull, another agent)", () => {
+    atomic.buildAtomic(root);
+    const fact = atomic.addFact(root, input());
+    const result = atomic.queryAtomic(root, "plate user id stored vehicle", { budget: 1500 });
+    assert.ok(result.index.nodes.some((node) => node.id === fact.id));
+  });
+
+  it("marks the knowledge graph stale when atoms.json is newer", () => {
+    tools.buildGraph(root, { updateHtml: false });
+    const freshness = require("./graph-freshness");
+    assert.equal(freshness.isGraphStale(root), false);
+    atomic.addFact(root, input());
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(path.join(root, ".fxmind", "memory", "atoms.json"), later, later);
+    assert.equal(freshness.isGraphStale(root), true);
+  });
+
+  it("settles after a rebuild, even with a legacy store that cannot be moved", () => {
+    const freshness = require("./graph-freshness");
+    const legacy = path.join(root, ".fxmind", "graph", "manual-atoms.json");
+    atomic.addFact(root, input());
+    tools.buildGraph(root, { updateHtml: false });
+    // Writing _index.md and atoms.json during the build must not make it stale again.
+    assert.equal(freshness.isGraphStale(root), false);
+    // atoms.json from a newer fxmind: the legacy file has to stay where it is.
+    fs.writeFileSync(path.join(root, ".fxmind", "memory", "atoms.json"), JSON.stringify({ version: atomic.VERSION + 1, records: [] }));
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    fs.writeFileSync(legacy, JSON.stringify({ version: 3, records: [] }));
+    const built = atomic.buildAtomic(root);
+    tools.buildGraph(root, { updateHtml: false });
+    assert.equal(fs.existsSync(legacy), true);
+    assert.equal(freshness.isGraphStale(root), false);
+    const again = atomic.queryAtomic(root, "plate user id stored vehicle", { budget: 500 });
+    assert.equal(typeof built.manual, "string");
+    assert.equal(again.index.manual, built.manual);
+  });
+
+  it("keeps the generated block out of the legacy index merge", () => {
+    const { parseIndexRows } = require("../install/legacy");
+    atomic.addFact(root, input());
+    atomic.syncFactIndex(root);
+    assert.equal(parseIndexRows(fs.readFileSync(path.join(root, ".fxmind", "memory", "_index.md"), "utf8")).size, 0);
+  });
+
+  it("lists learned topics in memory-index.json and a generated _index.md block", () => {
+    const indexMd = path.join(root, ".fxmind", "memory", "_index.md");
+    const handWritten = [
+      "# Memory index",
+      "",
+      "| Topic | File | Triggers | Updated |",
+      "|-------|------|----------|---------|",
+      "| garages | .fxmind/memory/garages.md | garages, garagem | 2026-10-26 |",
+      "",
+      "Commands: `/fxmind learn <topic>`",
+      "",
+    ].join("\n");
+    fs.writeFileSync(indexMd, handWritten);
+    atomic.addFact(root, input());
+    atomic.addFact(root, { ...input(), topic: "pl-protect", text: "Retrieving a vehicle goes through the retrieveVehicle function.", evidence: "function retrieveVehicle(plate)" });
+    const built = tools.buildGraph(root, { updateHtml: false });
+    assert.equal(built.memoryIndex.facts, 2);
+    const memoryIndex = tools.loadMemoryIndex(root);
+    assert.deepEqual(memoryIndex.factTopics.map((t) => [t.topic, t.facts]), [["garages", 1], ["pl-protect", 1]]);
+
+    const text = fs.readFileSync(indexMd, "utf8");
+    assert.ok(text.startsWith(handWritten.trimEnd()), "hand-written rows stay untouched");
+    assert.match(text, /\| pl-protect \| 1 \| `resources\/\[ecco\]\/garages\/server\.lua` \| \d{4}-\d{2}-\d{2} \|/);
+    // Idempotent: a rebuild with the same facts does not rewrite the file.
+    const stamp = fs.statSync(indexMd).mtimeMs;
+    assert.equal(atomic.syncFactIndex(root).changed, false);
+    assert.equal(fs.statSync(indexMd).mtimeMs, stamp);
+    // The topic-file node keeps its own triggers, not the generated row.
+    const graph = require("../build-graph").buildGraphData(root);
+    const garages = graph.nodes.find((node) => node.id === "garages");
+    assert.ok(garages, "garages topic node exists");
+    assert.ok(!JSON.stringify(garages).includes("server.lua` |"));
+
+    // The block is removed once no learned facts remain.
+    fs.writeFileSync(path.join(root, ".fxmind", "memory", "atoms.json"), JSON.stringify({ version: atomic.VERSION, records: [] }));
+    atomic.syncFactIndex(root);
+    assert.equal(fs.readFileSync(indexMd, "utf8"), handWritten);
+  });
+
   it("CLI learns without new MCP tool and returns a linked fact", () => {
     const { execFileSync } = require("node:child_process");
     const result = JSON.parse(execFileSync(process.execPath, [

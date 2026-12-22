@@ -84,17 +84,61 @@ function removeHookCopies(root) {
 function retireLegacyClaude(targetRoot, options = {}) {
   const root = path.resolve(targetRoot);
   const env = options.env || process.env;
-  const claudeHome = env.CLAUDE_CONFIG_DIR || path.join(options.home || os.homedir(), ".claude");
   const changes = [];
   if (retireMcpJson(path.join(root, ".mcp.json"))) changes.push(".mcp.json: removed the fxmind server (the plugin serves it)");
   for (const name of ["settings.json", "settings.local.json"]) {
     if (retireSettingsHooks(path.join(root, ".claude", name))) changes.push(`.claude/${name}: removed fxmind hooks (the plugin runs them)`);
   }
   if (removeHookCopies(root)) changes.push(".claude/hooks: removed fxmind hook copies");
-  if (options.user !== false && retireSettingsHooks(path.join(claudeHome, "settings.json"))) {
+  if (options.user !== false && retireSettingsHooks(path.join(claudeHome({ ...options, env }), "settings.json"))) {
     changes.push("~/.claude/settings.json: removed fxmind hooks (the plugin runs them)");
   }
   return changes;
 }
 
-module.exports = { retireLegacyClaude, retireMcpJson, retireSettingsHooks };
+function claudeHome(options = {}) {
+  const env = options.env || process.env;
+  return env.CLAUDE_CONFIG_DIR || path.join(options.home || os.homedir(), ".claude");
+}
+
+/** True when a Claude Code plugin that carries fxmind's MCP and hooks is enabled for this project. */
+function claudePluginServes(targetRoot, options = {}) {
+  const root = path.resolve(targetRoot);
+  const enabled = {};
+  // Later files win, as Claude Code reads them: user, project, local.
+  for (const file of [
+    path.join(claudeHome(options), "settings.json"),
+    path.join(root, ".claude", "settings.json"),
+    path.join(root, ".claude", "settings.local.json"),
+  ]) Object.assign(enabled, readJson(file).data?.enabledPlugins);
+  // fxmind@fxmind-local is `fxmind plugin claude`: skills only, the project keeps its registrations.
+  return Object.entries(enabled).some(([id, on]) => on === true && id.startsWith("fxmind@") && id !== "fxmind@fxmind-local");
+}
+
+/** Which fxmind registrations for Claude Code the project already has. */
+function claudeRegistrations(targetRoot) {
+  const root = path.resolve(targetRoot);
+  let settings = "";
+  try { settings = fs.readFileSync(path.join(root, ".claude", "settings.json"), "utf8"); } catch { /* none */ }
+  return {
+    mcp: Boolean(readJson(path.join(root, ".mcp.json")).data?.mcpServers?.fxmind),
+    hooks: FXMIND_HOOK.test(settings),
+  };
+}
+
+/**
+ * Whether an install or update may write the fxmind MCP ("mcp") or hooks ("hooks") for Claude Code.
+ * Refreshing what is there is fine. Adding it is not: in a background update, or in any update while
+ * the plugin serves the project.
+ */
+function mayRegisterClaude(targetRoot, kind, options = {}) {
+  const env = options.env || process.env;
+  if (claudeRegistrations(targetRoot)[kind]) return true;
+  if (env.FXMIND_AUTO_UPDATE_CHILD === "1") return false;
+  // --mcp / --hooks asked for by name still wins.
+  return !(options.update && options[kind] !== true && claudePluginServes(targetRoot, options));
+}
+
+module.exports = {
+  retireLegacyClaude, retireMcpJson, retireSettingsHooks, claudePluginServes, claudeRegistrations, mayRegisterClaude,
+};
