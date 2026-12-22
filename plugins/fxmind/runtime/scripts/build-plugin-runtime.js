@@ -26,7 +26,8 @@ const ENTRIES = [
 
 function skip(rel) {
   const base = path.basename(rel);
-  return /\.test\.(c?js|ts)$/.test(base) || base === "node_modules" || base === ".DS_Store" || base === "Thumbs.db";
+  // scripts/ci only runs in this repository's workflows.
+  return rel.split(path.sep).join("/") === "scripts/ci" || /\.test\.(c?js|ts)$/.test(base) || base === "node_modules" || base === ".DS_Store" || base === "Thumbs.db";
 }
 
 /** Map of relative path → Buffer for every runtime file, read from the repository. */

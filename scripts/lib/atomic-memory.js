@@ -422,11 +422,19 @@ function assertManualWritable(root) {
     throw new Error("memory/atoms.json was written by a newer fxmind (v" + current.version + "). Update fxmind before learning.");
   }
 }
+/**
+ * mtime and size of the fact stores, to notice changes. The legacy file is part of it
+ * because it can stay behind (atoms.json from a newer fxmind, read-only folder): its
+ * mere presence must not make every check stale.
+ */
 function manualStamp(root) {
-  try {
-    const stat = fs.statSync(manualPath(root));
-    return { mtimeMs: stat.mtimeMs, size: stat.size };
-  } catch { return null; }
+  const stamps = [manualPath(root), legacyManualPath(root)].map((file) => {
+    try {
+      const stat = fs.statSync(file);
+      return stat.mtimeMs + ":" + stat.size;
+    } catch { return ""; }
+  });
+  return stamps.some(Boolean) ? stamps.join("|") : null;
 }
 // One record per line, sorted by id: parallel branches/agents merge cleanly in git.
 function serializeManual(records) {
@@ -711,11 +719,7 @@ const RECENT_CHECKS = new Map();
 const FULL_SCAN_CHECKS = new Map();
 function indexHasChanged(root, index) {
   // Learned facts change through git pulls, branch switches and other agents.
-  const manual = manualStamp(root);
-  const known = index.manual || null;
-  if (Boolean(manual) !== Boolean(known)
-    || (manual && (manual.mtimeMs !== known.mtimeMs || manual.size !== known.size))) return true;
-  if (fs.existsSync(legacyManualPath(root))) return true;
+  if (manualStamp(root) !== (index.manual || null)) return true;
   for (const [key, entry] of Object.entries(index.files || {})) {
     const abs = key.startsWith("memory:")
       ? path.join(resolveMemoryDir(root), key.slice(7))
@@ -920,4 +924,4 @@ function expandFromSeeds(graph, seeds, concepts, options = {}) {
     ...(node.file ? { file: node.file, line: node.line } : {}),
   }));
 }
-module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, learnVerifiedSnapshot, addFact, loadManual, migrateLegacyManual, listFactTopics, syncFactIndex, manualPath };
+module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, learnVerifiedSnapshot, addFact, loadManual, migrateLegacyManual, listFactTopics, syncFactIndex, manualPath, legacyManualPath };

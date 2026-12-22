@@ -374,6 +374,33 @@ describe("source-grounded manual learning", () => {
     assert.equal(freshness.isGraphStale(root), true);
   });
 
+  it("settles after a rebuild, even with a legacy store that cannot be moved", () => {
+    const freshness = require("./graph-freshness");
+    const legacy = path.join(root, ".fxmind", "graph", "manual-atoms.json");
+    atomic.addFact(root, input());
+    tools.buildGraph(root, { updateHtml: false });
+    // Writing _index.md and atoms.json during the build must not make it stale again.
+    assert.equal(freshness.isGraphStale(root), false);
+    // atoms.json from a newer fxmind: the legacy file has to stay where it is.
+    fs.writeFileSync(path.join(root, ".fxmind", "memory", "atoms.json"), JSON.stringify({ version: atomic.VERSION + 1, records: [] }));
+    fs.mkdirSync(path.dirname(legacy), { recursive: true });
+    fs.writeFileSync(legacy, JSON.stringify({ version: 3, records: [] }));
+    const built = atomic.buildAtomic(root);
+    tools.buildGraph(root, { updateHtml: false });
+    assert.equal(fs.existsSync(legacy), true);
+    assert.equal(freshness.isGraphStale(root), false);
+    const again = atomic.queryAtomic(root, "plate user id stored vehicle", { budget: 500 });
+    assert.equal(typeof built.manual, "string");
+    assert.equal(again.index.manual, built.manual);
+  });
+
+  it("keeps the generated block out of the legacy index merge", () => {
+    const { parseIndexRows } = require("../install/legacy");
+    atomic.addFact(root, input());
+    atomic.syncFactIndex(root);
+    assert.equal(parseIndexRows(fs.readFileSync(path.join(root, ".fxmind", "memory", "_index.md"), "utf8")).size, 0);
+  });
+
   it("lists learned topics in memory-index.json and a generated _index.md block", () => {
     const indexMd = path.join(root, ".fxmind", "memory", "_index.md");
     const handWritten = [

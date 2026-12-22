@@ -1394,7 +1394,8 @@ function send(message) {
 // The outcome of the last automatic update is told once, on the next tool result.
 let updateNoticeChecked = false;
 function withUpdateNotice(content) {
-  if (updateNoticeChecked) return content;
+  // Tests must not consume the machine's real pending notice.
+  if (updateNoticeChecked || process.env.NODE_TEST_CONTEXT) return content;
   updateNoticeChecked = true;
   const notice = autoUpdate.takeNotice();
   return notice ? [...content, { type: "text", text: `[fxmind] ${notice}` }] : content;

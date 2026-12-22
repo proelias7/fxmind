@@ -59,9 +59,9 @@ function isGraphStale(projectRoot) {
   if (fs.existsSync(atomicPath) && fs.statSync(atomicPath).mtimeMs > graphMtime) return true;
   // Learned facts arrive through git pulls, branch switches and other agents too.
   const atoms = require("./atomic-memory");
-  const factsPath = atoms.manualPath(resolved);
-  if (fs.existsSync(factsPath) && fs.statSync(factsPath).mtimeMs > graphMtime) return true;
-  if (fs.existsSync(path.join(resolveDataRoot(resolved), "graph", "manual-atoms.json"))) return true;
+  for (const factsPath of [atoms.manualPath(resolved), atoms.legacyManualPath(resolved)]) {
+    if (fs.existsSync(factsPath) && fs.statSync(factsPath).mtimeMs > graphMtime) return true;
+  }
   const memoryDir = resolveMemoryDir(resolved);
 
   if (fs.existsSync(memoryDir)) {
