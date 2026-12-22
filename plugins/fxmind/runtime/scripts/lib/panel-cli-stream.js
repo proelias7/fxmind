@@ -597,7 +597,44 @@ function parseLineEnriched(line, cliId = "") {
   return parseLine(line, cliId).flatMap((ev) => (ev.kind === "text" ? enrichText(ev) : [ev]));
 }
 
+// CLIs whose stdout is a JSON event stream; the others print the answer as plain text.
+const JSON_CLIS = new Set(["opencode", "codex"]);
+
+/** Final answer of a finished CLI run. Plain-text stdout is kept raw so line breaks survive. */
+function finalCliText(cliId, stdout, textOut) {
+  return String((JSON_CLIS.has(cliId) ? textOut || stdout : stdout || textOut) || "").trim();
+}
+
+const AUTH_FAILURE_RE =
+  /not logged in|please run [`'"]?\/login|\blogin required\b|authentication[ _](?:required|failed|failure|error)|failed to authenticate|\bunauthorized\b|\b401\b|invalid (?:api[ _-]?key|x-api-key)|oauth (?:access )?token (?:has |is |was )?(?:been )?(?:expired|revoked)|refresh[ _-]?token/i;
+const LOGIN_COMMANDS = {
+  claude: "claude auth login",
+  codex: "codex login",
+  "cursor-agent": "agent login",
+  opencode: "opencode auth login",
+};
+const FAILURE_TAIL_CHARS = 3000;
+
+/**
+ * Names why a failed CLI run failed, without echoing its output. Only call it for failed runs.
+ * Login errors can arrive on stdout; MCP and model errors are read from stderr only, since
+ * stdout also carries the model's own prose.
+ */
+function classifyCliFailure(cliId, stdout = "", stderr = "") {
+  const errors = String(stderr || "").slice(-FAILURE_TAIL_CHARS);
+  const output = String(stdout || "").slice(-FAILURE_TAIL_CHARS);
+  if (AUTH_FAILURE_RE.test(errors) || AUTH_FAILURE_RE.test(output)) {
+    const command = LOGIN_COMMANDS[cliId];
+    return `provider authentication failure${command ? `: run "${command}" on this machine` : ""}`;
+  }
+  if (/\bmcp\b/i.test(errors)) return "MCP startup or permission failure";
+  if (/model.*(not found|invalid)|unknown model/i.test(errors)) return "provider model unavailable";
+  return "";
+}
+
 module.exports = {
+  finalCliText,
+  classifyCliFailure,
   toolLabel,
   parseLine,
   parseLineEnriched,
