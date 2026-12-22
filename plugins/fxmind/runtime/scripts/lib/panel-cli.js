@@ -1691,7 +1691,8 @@ function runCliText({ bin, args, root, stdinPrompt, cliId, timeoutMs }) {
 
     child.on("error", (err) => finish({ ok: false, error: String(err.message || err) }));
     child.on("close", () => {
-      const output = (textOut || (cliId === "opencode" || cliId === "codex" ? "" : stdout)).trim();
+      const raw = cliId === "opencode" || cliId === "codex" ? "" : stdout;
+      const output = stream.finalCliText(cliId, raw, textOut);
       if (output) {
         finish({ ok: true, output });
         return;
@@ -1819,7 +1820,7 @@ async function runJudge(threadId, options = {}) {
     });
 
     child.on("close", () => {
-      const finalText = (textOut || stdout).trim();
+      const finalText = stream.finalCliText(judgeCliId, stdout, textOut);
       const verdict = stream.parseVerdictFromText(finalText);
       finish(
         {
@@ -1969,7 +1970,7 @@ async function runSubagentTask(root, options = {}) {
     let stdout = "";
     let textOut = "";
     let lineTail = "";
-    let cliError = "";
+    let stderr = "";
     const finish = (result) => {
       if (settled) return;
       settled = true;
@@ -2003,10 +2004,7 @@ async function runSubagentTask(root, options = {}) {
       }
     });
     child.stderr?.on("data", (chunk) => {
-      const line = String(chunk).slice(0, 2000);
-      if (/\bmcp\b/i.test(line)) cliError = "MCP startup or permission failure";
-      else if (/auth|login|unauthorized/i.test(line)) cliError = "provider authentication failure";
-      else if (/model.*(not found|invalid)|unknown model/i.test(line)) cliError = "provider model unavailable";
+      stderr = (stderr + String(chunk)).slice(-3000);
     });
     if (stdinPrompt && child.stdin) {
       child.stdin.write(stdinPrompt);
@@ -2020,7 +2018,9 @@ async function runSubagentTask(root, options = {}) {
           if (event.kind === "text" && event.text) textOut += event.text;
         } } catch {}
       }
-      const result = subagentCompletion(agentId, cliId, code, signal, (textOut || stdout).trim(), cliError);
+      const text = stream.finalCliText(cliId, stdout, textOut);
+      const cliError = code !== 0 || signal || !text ? stream.classifyCliFailure(cliId, stdout, stderr) : "";
+      const result = subagentCompletion(agentId, cliId, code, signal, text, cliError);
       finish(result.ok
         ? { ...result, model: execOpts.model || null, effort: execOpts.effort || "default" }
         : result);

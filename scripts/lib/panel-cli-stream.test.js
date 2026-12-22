@@ -2,6 +2,7 @@ const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 
 const stream = require("./panel-cli-stream");
+const panelCli = require("./panel-cli");
 const gitDiff = require("./panel-git-diff");
 
 describe("panel-cli-stream", () => {
@@ -378,5 +379,53 @@ describe("gatesForCurrentRun", () => {
     assert.equal(result.taskActive, false);
     assert.equal(result.gates.A.complete, true);
     assert.equal(result.gates.C.complete, true);
+  });
+});
+
+describe("finalCliText", () => {
+  it("keeps the line breaks of plain-text CLIs", () => {
+    const stdout = "I checked it, read only.\nVERDICT: VERIFIED\n";
+    for (const cliId of ["claude", "hermes", "cursor-agent"]) {
+      const output = stream.finalCliText(cliId, stdout, "I checked it, read only.VERDICT: VERIFIED");
+      assert.equal(output, stdout.trim());
+      assert.equal(panelCli.subagentCompletion("reviewer", cliId, 0, null, output).ok, true);
+    }
+  });
+
+  it("uses parsed text for JSON CLIs", () => {
+    for (const cliId of ["opencode", "codex"]) {
+      assert.equal(stream.finalCliText(cliId, '{"type":"text"}\n', "answer"), "answer");
+    }
+  });
+});
+
+describe("classifyCliFailure", () => {
+  const auth = 'provider authentication failure: run "claude auth login" on this machine';
+
+  it("reads login errors from stdout, ahead of MCP noise on stderr", () => {
+    for (const stdout of [
+      "Not logged in · Please run /login",
+      "Failed to authenticate. API Error: 401 invalid x-api-key",
+      "OAuth token has expired",
+    ]) {
+      assert.equal(stream.classifyCliFailure("claude", stdout, ""), auth);
+      assert.equal(stream.classifyCliFailure("claude", stdout, "MCP server failed"), auth);
+    }
+  });
+
+  it("names the login command of each provider", () => {
+    for (const [cliId, command] of [["codex", "codex login"], ["cursor-agent", "agent login"], ["opencode", "opencode auth login"]]) {
+      assert.ok(stream.classifyCliFailure(cliId, "", "401 Unauthorized").includes(`"${command}"`));
+    }
+    assert.equal(stream.classifyCliFailure("hermes", "", "login required"), "provider authentication failure");
+  });
+
+  it("does not take authorship for authentication", () => {
+    assert.equal(stream.classifyCliFailure("claude", "The author authored this.", "author: x"), "");
+  });
+
+  it("keeps the MCP and model messages", () => {
+    assert.equal(stream.classifyCliFailure("claude", "", "MCP server failed"), "MCP startup or permission failure");
+    assert.equal(stream.classifyCliFailure("claude", "", "unknown model"), "provider model unavailable");
   });
 });

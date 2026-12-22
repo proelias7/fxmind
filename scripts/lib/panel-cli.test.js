@@ -290,6 +290,27 @@ describe("reviewer MCP CLI hardening", () => {
     const general = panelCli.buildJudgeArgs("claude", { root, body: "Do", accessArgs: [], execOpts: {}, readOnly: false });
     assert.deepEqual(general.args, ["-p"]);
   });
+  it("runs a plain-text claude reviewer end to end", { skip: process.platform === "win32" }, async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-fake-claude-"));
+    const saved = { HOME: process.env.HOME, PATH: process.env.PATH };
+    try {
+      const bin = path.join(dir, "claude");
+      fs.writeFileSync(bin, "#!/bin/sh\ncat >/dev/null\nprintf 'I checked it, read only.\\nVERDICT: VERIFIED\\n'\n", { mode: 0o755 });
+      process.env.HOME = dir;
+      process.env.PATH = dir + path.delimiter + saved.PATH;
+      const run = () => panelCli.runSubagentTask(dir, { agent: "reviewer", prompt: "Review", preferredCliId: "claude" });
+      const ok = await run();
+      assert.equal(ok.ok, true, ok.error);
+      assert.equal(ok.output, "I checked it, read only.\nVERDICT: VERIFIED");
+
+      fs.writeFileSync(bin, "#!/bin/sh\ncat >/dev/null\necho 'Not logged in · Please run /login'\nexit 1\n");
+      const failed = await run();
+      assert.match(failed.error, /exited with code 1: provider authentication failure: run "claude auth login"/);
+    } finally {
+      Object.assign(process.env, saved);
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
   it("accepts a verdict line wrapped in markdown", () => {
     assert.equal(panelCli.subagentCompletion("reviewer", "claude", 0, null, "Ok.\n**VERDICT: VERIFIED**").ok, true);
   });

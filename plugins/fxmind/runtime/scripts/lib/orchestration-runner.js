@@ -235,10 +235,6 @@ async function runOrchestratedTask(root, options = {}) {
 
     child.stderr?.on("data", (chunk) => {
       stderrPreview = (stderrPreview + String(chunk)).slice(-3000);
-      const line = String(chunk).slice(0, 2000);
-      if (/\bmcp\b/i.test(line)) cliError = "MCP startup or permission failure";
-      else if (/auth|login|unauthorized/i.test(line)) cliError = "provider authentication failure";
-      else if (/model.*(not found|invalid)|unknown model/i.test(line)) cliError = "provider model unavailable";
     });
 
     if (stdinPrompt && child.stdin) {
@@ -264,7 +260,10 @@ async function runOrchestratedTask(root, options = {}) {
         }
       }
 
-      const text = (textOut || stdout).trim();
+      const text = stream.finalCliText(cliId, stdout, textOut);
+      if (code !== 0 || signal || !text) {
+        cliError = cliError || stream.classifyCliFailure(cliId, stdout, stderrPreview);
+      }
       if (code !== 0 || signal) {
         const safePreview = stderrPreview
           .replace(/sk-[\w-]{8,}/gi, "[redacted]")
