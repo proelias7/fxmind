@@ -52,9 +52,18 @@ function judgeSays(on: On, text: string) {
   return asked
 }
 
+/** The test's mock clock, one per `on`: the mod's hooks ask the time, and a hook whose ask goes unanswered is skipped. */
+const clocks = new WeakMap<object, ReturnType<typeof mock.clock>>()
+function clockOf(on: On) {
+  const clock = clocks.get(on) ?? mock.clock(on)
+  clocks.set(on, clock)
+  return clock
+}
+
 /** What sits beneath the plugins in a session: the prompt goes through, the status line takes text. */
 function engine(on: On, env: Record<string, string> = {}, sessionModel = 'claude-opus-5-5', said: { role: string; text: string }[] = []) {
   mock.store(on)
+  clockOf(on)
   mock.env(on, { FXMIND_EFFORT_MODEL_UI: '1', ...env })
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   on('ui.status', () => ({ value: undefined }))
@@ -241,7 +250,7 @@ describe('auto', () => {
 
   test('Jev on TypeSafe decides when TYPESAFE_API_KEY is set, with typed questions, and Haiku is not asked', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"haiku","effort":"low","why":"x"}')
     const calls: { url: string; auth?: string; body: Record<string, any> }[] = []
     on('http.fetch', (_$, e) => {
@@ -269,8 +278,9 @@ describe('auto', () => {
   })
 
   test('with the jev judge picked, the TypeSafe key is read from ~/.fxmind/jev.env when the environment has none', { options: { judge: 'jev' } } as never, async ($, on) => {
-    engine(on, { USERPROFILE: 'C:/Users/x' })
-    mock.clock(on)
+    // HOME, not a Windows USERPROFILE: off Windows 'C:/...' is a relative path, resolved against the plugin folder.
+    engine(on, { HOME: '/home/x' })
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"haiku","effort":"low","why":"x"}')
     const read: string[] = []
     on('fs.read', (_$, e) => {
@@ -283,7 +293,9 @@ describe('auto', () => {
       return { value: { status: 200, ok: true, headers: {}, text: jevReply('high') } }
     })
     await $.prompt.submit({ text: 'hard task', wait: false, origin: { kind: 'composer' } })
-    expect(read.map(path => path.replaceAll('\\', '/'))).toEqual(['C:/Users/x/.fxmind/jev.env'])
+    expect(read.length).toBe(1)
+    // Windows puts a drive letter in front.
+    expect(read[0]!.replaceAll('\\', '/').endsWith('/home/x/.fxmind/jev.env')).toBe(true)
     expect(auth).toEqual(['Bearer from-file'])
     expect(asked.length).toBe(0)
   })
@@ -330,7 +342,7 @@ describe('model in use', () => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"kort"}')
     const sent = recordSteps(on)
-    mock.clock(on)
+    clockOf(on)
     on('classic.PostModelSwitch', () => ({}) as never)
     const switchTo = (from: string, to: string) =>
       $.classic.PostModelSwitch({ from_model: from, to_model: to, requested_model: null, source: 'picker', context_tokens: 0 } as never)
@@ -376,7 +388,7 @@ describe('two autos', () => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
     const ran = recordCommands(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('turn.complete', () => ({ text: '' }))
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'terminal', ...BAND })
     await ui.press({ key: 'auto' })
@@ -535,7 +547,7 @@ describe('footer text', () => {
   test('on Haiku there is no effort to name', async ($, on) => {
     engine(on, {}, 'claude-haiku-5-5')
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
-    mock.clock(on)
+    clockOf(on)
     on('classic.PostModelSwitch', () => ({}) as never)
     const footer = await $.ui.mount(FOOTER)
     await $.classic.PostModelSwitch({
@@ -565,7 +577,7 @@ describe('footer text', () => {
 
   test('a thinking state while the judge decides', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     // The judge takes half a second to answer.
     on('model.complete', async () => {
       await mocked.sleep(500)
@@ -587,7 +599,7 @@ describe('footer text', () => {
 
   test('a switch is shown as Low → High for a moment, then only the level', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     let verdict = '{"model":"sonnet","effort":"low","why":"simple"}'
     on('model.complete', () => ({ value: { isAnswered: true as const, text: verdict, usage: USAGE } }) as never)
     const footer = await $.ui.mount(FOOTER)
@@ -609,7 +621,7 @@ describe('footer text', () => {
 
   test('/fxmind-effort stats reports the measured cost of every token kind, per effort, and the judge', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     judgeSays(on, '{"model":"sonnet","effort":"low","why":"simple"}')
     on('turn.step', async function* (_$, e) {
       return {
@@ -653,7 +665,7 @@ describe('footer text', () => {
   test('a model suggestion still asks above the prompt on desktop', async ($, on) => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
-    mock.clock(on)
+    clockOf(on)
     const rows = await $.ui.mount({ plugin: 'fxmind', surface: 'terminal', ...BAND })
     await rows.press({ key: 'auto-model' })
 
@@ -800,9 +812,9 @@ describe('cache countdown', () => {
     expect(mostlyCached({ input_tokens: 90000, cache_read_input_tokens: 10 })).toBe(false)
   })
 
-  test('nothing before the first response; then it counts down with no further response, turns amber, goes cold', async ($, on) => {
+  test('nothing before the first response; then it counts down with no further response, turns amber, goes cold', { timeoutMs: 30_000 } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     answer(on, { ephemeral_1h_input_tokens: 500, ephemeral_5m_input_tokens: 0 })
     await start($, on)
     const footer = await $.ui.mount(FOOTER)
@@ -834,7 +846,7 @@ describe('cache countdown', () => {
 
   test('a response that does not say its lifetime is counted as 1 hour', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     answer(on)
     await start($, on)
     const footer = await $.ui.mount(FOOTER)
@@ -845,7 +857,7 @@ describe('cache countdown', () => {
 
   test('a response that says 5 minutes counts down 5 minutes', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     answer(on, { ephemeral_5m_input_tokens: 500 })
     await start($, on)
     const footer = await $.ui.mount(FOOTER)
@@ -866,10 +878,10 @@ describe('cache countdown', () => {
     return band
   }
 
-  test('Compact appears only once the cache is cold, and a click compacts', async ($, on) => {
+  test('Compact appears only once the cache is cold, and a click compacts', { timeoutMs: 30_000 } as never, async ($, on) => {
     engine(on)
     on('session.usage', () => ({ value: { context: { tokens: 500_000, window: 1_000_000, percent: 50 } } }) as never)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     answer(on, { ephemeral_1h_input_tokens: 500, ephemeral_5m_input_tokens: 0 })
     let compacted = 0
     let note = ''
@@ -902,7 +914,7 @@ describe('cache countdown', () => {
 
   test('/fxmind-effort cold shows Cold and the Compact button at once, for testing', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     answer(on, { ephemeral_1h_input_tokens: 500 })
     await start($, on)
     const footer = await $.ui.mount(FOOTER)
@@ -920,7 +932,7 @@ describe('cache countdown', () => {
   test('a compact that fails says why in a toast, nothing breaks', async ($, on) => {
     engine(on)
     on('session.usage', () => ({ value: { context: { tokens: 500_000, window: 1_000_000, percent: 50 } } }) as never)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     answer(on, { ephemeral_5m_input_tokens: 500 })
     on('command.run', (_$, e) => {
       if (e.command === 'compact') throw new Error('compact is not available here')
@@ -1004,7 +1016,7 @@ describe('footer', () => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
     const ran = recordCommands(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'terminal', ...BAND })
     await ui.press({ key: 'auto-model' })
 
@@ -1023,7 +1035,7 @@ describe('footer', () => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
     recordCommands(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'terminal', ...BAND })
     await ui.press({ key: 'auto-model' })
 
@@ -1071,7 +1083,7 @@ describe('band', () => {
 describe('review fixes', () => {
   test('a Jev endpoint that never answers holds the prompt only for the timeout, then Haiku judges', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     on('http.fetch', () => new Promise(() => undefined) as never)
     const sent = recordSteps(on)
@@ -1087,7 +1099,7 @@ describe('review fixes', () => {
 
   test('Jev answering with an error status falls through to Haiku', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     on('http.fetch', () => ({ value: { status: 500, ok: false, headers: {}, text: 'boom' } }))
 
@@ -1098,7 +1110,7 @@ describe('review fixes', () => {
   test('a model switch that changes the engine effort is not read as you choosing, Auto stays on', async ($, on) => {
     engine(on)
     judgeSays(on, '{"model":"sonnet","effort":"low","why":"simple"}')
-    mock.clock(on)
+    clockOf(on)
     on('classic.PostModelSwitch', () => ({}) as never)
     const sent = recordSteps(on)
 
@@ -1124,7 +1136,7 @@ describe('review fixes', () => {
     engine(on)
     judgeSays(on, '{"model":"haiku","effort":"low","why":"simple"}')
     const ran = recordCommands(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'terminal', ...BAND })
     await ui.press({ key: 'auto-model' })
 
@@ -1187,7 +1199,7 @@ describe('judge choice (plugin settings)', () => {
 
   test('haiku: a TypeSafe key in the environment is not used', { options: { judge: 'haiku' } } as never, async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     let fetched = 0
     on('http.fetch', () => {
@@ -1201,7 +1213,7 @@ describe('judge choice (plugin settings)', () => {
 
   test('jev: the key from the settings is used before the environment', { options: { judge: 'jev', typesafeKey: 'from-settings' } } as never, async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'from-env' })
-    mock.clock(on)
+    clockOf(on)
     const auth: (string | undefined)[] = []
     on('http.fetch', (_$, e) => {
       auth.push((e.init?.headers as Record<string, string> | undefined)?.authorization)
@@ -1229,7 +1241,7 @@ describe('context for the judge', () => {
   test("Haiku is handed the assistant's question and told how to judge an answer to it", async ($, on) => {
     mock.store(on)
     mock.env(on, {})
-    mock.clock(on)
+    clockOf(on)
     on('prompt.submit', (_$, e) => ({ text: e.text }))
     on('ui.status', () => ({ value: undefined }))
     on('session.model', () => ({ value: 'claude-opus-5-5' }))
@@ -1254,7 +1266,7 @@ describe('context for the judge', () => {
 describe('model-aware effort', () => {
   test('the judge is told which model runs and that effort is relative to it', async ($, on) => {
     engine(on, {}, 'claude-sonnet-5-5')
-    mock.clock(on)
+    clockOf(on)
     const seen: { system?: string; prompt: string }[] = []
     on('model.complete', (_$, e) => {
       seen.push({ system: e.system, prompt: e.prompt })
@@ -1267,7 +1279,7 @@ describe('model-aware effort', () => {
 
   test('Jev gets the model in use and the same rule', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' }, 'claude-opus-5-5')
-    mock.clock(on)
+    clockOf(on)
     const bodies: Record<string, any>[] = []
     on('http.fetch', (_$, e) => {
       bodies.push(JSON.parse(String(e.init?.body)))
@@ -1282,7 +1294,7 @@ describe('model-aware effort', () => {
 describe('keys', () => {
   test('auto never opens ~/.fxmind/jev.env: it judges with Haiku', async ($, on) => {
     engine(on, { USERPROFILE: 'C:/Users/x' })
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     const read: string[] = []
     on('fs.read', (_$, e) => {
@@ -1321,7 +1333,7 @@ describe('setup guide', () => {
 
   test('an app with no /config row for the plugin: the choices are kept in the store and come back next session', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('config.set', () => ({ deny: 'no /config row with key fxmind.judge ($.config.list names them)' }) as never)
     const said = toasts(on)
     await start($, on)
@@ -1363,7 +1375,7 @@ describe('setup guide', () => {
 
   test('opens by itself the first time; the choices are saved together at Done, which closes it for good', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const set = settings(on)
     const said = toasts(on)
     await start($, on)
@@ -1436,7 +1448,7 @@ describe('setup guide', () => {
 
   test('Jev without a key asks for it in the band; Skip goes on to the lean, Back returns to the pick', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const set = settings(on)
     await start($, on)
     const band = await $.ui.mount(DESK)
@@ -1458,7 +1470,7 @@ describe('setup guide', () => {
 
   test('Skip on the judge keeps the default judge and moves on; the footer then shows the gear', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const set = settings(on)
     await start($, on)
     const band = await $.ui.mount(DESK)
@@ -1475,7 +1487,7 @@ describe('setup guide', () => {
 
   test('Jev with a key already in the environment needs no second step', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     settings(on)
     const said = toasts(on)
     await start($, on)
@@ -1499,7 +1511,7 @@ describe('judge failures are said', () => {
 
   test('Jev out of credits: the person is told once, and Haiku judges', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     on('http.fetch', () => ({ value: { status: 402, ok: false, headers: {}, text: 'payment required' } }))
     const said: string[] = []
@@ -1538,7 +1550,7 @@ describe('judge benchmark', () => {
 
   test('/fxmind-effort bench runs every case through Haiku, keeps follow-ups, and writes the report', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     const cases = { cases: [c('a', ['low'], 'rename foo to bar in utils.ts'), c('f', ['medium'], 'go')] }
     on('fs.read', (_$, e) => ({ value: String(e.path).endsWith('judge-cases.json') ? JSON.stringify(cases) : '' }) as never)
@@ -1573,7 +1585,7 @@ describe('short answers to a question', () => {
   test('"yes" to "should I archive it?" is judged, not kept', async ($, on) => {
     const said: { role: string; text: string }[] = []
     engine(on, {}, 'claude-sonnet-5-5', said)
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"high","why":"x"}')
     await $.prompt.submit({ text: 'refactor the sync engine end to end', wait: false, origin: { kind: 'composer' } })
     said.push({ role: 'assistant', text: 'Done. Should I archive the old branch?' })
@@ -1583,7 +1595,7 @@ describe('short answers to a question', () => {
 
   test('Jev unsure: Haiku makes the call', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' }, 'claude-sonnet-5-5')
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: jevReply('high', 0.3, 'sonnet') } }))
     await $.prompt.submit({ text: 'show me the last five commits please', wait: false, origin: { kind: 'composer' } })
@@ -1599,7 +1611,7 @@ describe('images', () => {
 
   test('"fix this" with a screenshot is judged, not kept as a follow-up', async ($, on) => {
     engine(on, {}, 'claude-sonnet-5-5')
-    mock.clock(on)
+    clockOf(on)
     const asked = judgeSays(on, '{"model":"sonnet","effort":"medium","why":"x"}')
     await $.prompt.submit({ text: 'refactor the sync engine end to end', wait: false, origin: { kind: 'composer' } })
     await $.prompt.submit({ text: 'fix this', wait: false, origin: { kind: 'composer' }, attachments: [{ type: 'image', mediaType: 'image/png' }] } as never)
@@ -1724,7 +1736,7 @@ describe('deciding glow', () => {
 describe('cold band', () => {
   test('shows above the prompt when the cache is cold, compacts in one click, and hides until the next cold', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('session.compact', () => ({ value: { messages: [] } }) as never)
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
@@ -1805,7 +1817,7 @@ describe('handoff', () => {
 
   test('⇥ opens the handoff bar; it says what happens and starts nothing until Go', async ($, on) => {
     const { forked } = handoffEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await footer.press({ key: 'handoff' })
@@ -1832,7 +1844,7 @@ describe('handoff', () => {
       asked.push(String(e.model))
       return { value: { isAnswered: true as const, text: `Goal: from Haiku. ${'x'.repeat(120)}`, usage: USAGE } }
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.command.run({ command: 'fxmind-effort', args: 'cold' })
     const footer = await $.ui.mount(FOOTER)
@@ -1856,7 +1868,7 @@ describe('handoff', () => {
 
   test('with a skill set, Quick forks and Full runs the skill', { options: { handoffSkill: 'session-handoff' } } as never, async ($, on) => {
     const { forked, ran, submitted } = handoffEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer, ['handoff-quick'])
@@ -1877,7 +1889,7 @@ describe('handoff', () => {
 
   test('the bar opens on the choice made last', { options: { handoffSkill: 'session-handoff' } } as never, async ($, on) => {
     handoffEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer, ['handoff-full'], 'confirm')
@@ -1894,7 +1906,7 @@ describe('handoff', () => {
 
   test("without a skill, Full is fxmind's own: a turn that checks git and saves HANDOFF.md, no fork", async ($, on) => {
     const { forked, submitted } = handoffEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await footer.press({ key: 'handoff' })
@@ -1916,7 +1928,7 @@ describe('handoff', () => {
       copied.push(e.text)
       return { value: { isCopied: true } } as never
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer, [], 'copy')
@@ -1936,7 +1948,7 @@ describe('handoff', () => {
       const { Text } = h.ui.resolve(e)
       return Text({ children: e.props.text } as never) as never
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const reply = (text: string) =>
       ({ plugin: 'fxmind', surface: 'desktop', component: 'AssistantMessage', props: { text, isFirstOfReply: true } }) as never
@@ -1979,7 +1991,7 @@ describe('handoff', () => {
       filled.push(e.text)
       return { isFilled: true } as never
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer, [], 'copy')
@@ -2013,7 +2025,7 @@ describe('handoff', () => {
       submitted.push(e.text)
       return { text: e.text }
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer)
@@ -2047,7 +2059,7 @@ describe('handoff', () => {
       return { text: e.text }
     })
     on('turn.complete', (_$, e) => ({ text: e.answer }))
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer)
@@ -2082,7 +2094,7 @@ describe('handoff', () => {
       toasts.push(String((e as { text?: string }).text ?? e))
       return { value: undefined } as never
     })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const footer = await $.ui.mount(FOOTER)
     await handOff($, footer)
@@ -2114,7 +2126,7 @@ describe('swamp band and setup entry', () => {
 
   test('the swamp band waits for the threshold set: 21% of a 1M window is not swamped at the default 70%', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 208_000, window: 1_000_000, percent: 21 } } }) as never)
     await start($, on)
     const guide = await $.ui.mount(DESK_BAND)
@@ -2129,7 +2141,7 @@ describe('swamp band and setup entry', () => {
 
   test('at a 20% threshold the same chat is swamped', { options: { swampAt: '20' } } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 208_000, window: 1_000_000, percent: 21 } } }) as never)
     await start($, on)
     const guide = await $.ui.mount(DESK_BAND)
@@ -2143,7 +2155,7 @@ describe('swamp band and setup entry', () => {
 
   test('a swamped context shows Compact and Handoff above the prompt; closing hides it until the context grows', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     let tokens = 180_000
     on('session.usage', () => ({ value: { context: { tokens, window: 250_000, percent: Math.round(tokens / 2_500) } } }) as never)
     await start($, on)
@@ -2168,7 +2180,7 @@ describe('swamp band and setup entry', () => {
 
   test('the swamp band waits while a turn runs and comes back when it ends', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('turn.complete', () => ({ text: '' }) as never)
     on('session.usage', () => ({ value: { context: { tokens: 200_000, window: 250_000, percent: 80 } } }) as never)
     await start($, on)
@@ -2188,7 +2200,7 @@ describe('swamp band and setup entry', () => {
 
   test('while compacting, the swamp band steps aside: the card under the reply says it', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     let release = () => {}
     on('command.run', (_$, e) => {
       if (e.command !== 'compact') return { text: 'ok' }
@@ -2217,7 +2229,7 @@ describe('swamp band and setup entry', () => {
 
   test('Compact shows its card above the prompt at once: Compacting while it runs, then Compact complete until the next reply', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     let release = () => {}
     on('command.run', (_$, e) => {
       if (e.command !== 'compact') return { text: 'ok' }
@@ -2260,7 +2272,7 @@ describe('swamp band and setup entry', () => {
 
   test('a swamped chat draws no card under the reply: the band above the prompt says it', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 200_000, window: 250_000, percent: 80 } } }) as never)
     on('turn.complete', (_$, e) => ({ text: e.answer }))
     // The app's own drawing of a reply block, beneath the plugin.
@@ -2285,7 +2297,7 @@ describe('swamp band and setup entry', () => {
 
   test('/fxmind-effort save switches save mode on and off', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     expect(String((await $.command.run({ command: 'fxmind-effort', args: 'save' })).text)).toContain('save mode on')
     expect(String((await $.command.run({ command: 'fxmind-effort', args: 'save' })).text)).toContain('save mode off')
@@ -2293,7 +2305,7 @@ describe('swamp band and setup entry', () => {
 
   test('save mode paints the footer level ember; off again, it is purple', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await $.command.run({ command: 'fxmind-effort', args: 'save' })
     const footer = await $.ui.mount(FOOTER)
@@ -2309,7 +2321,7 @@ describe('swamp band and setup entry', () => {
 
   test('the setup can be closed with the cross; the footer then offers Setup, which opens it again', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     const guide = await $.ui.mount(DESK_BAND)
     await guide.press({ key: 'setup-close' })
@@ -2351,7 +2363,7 @@ describe('running hot and judge down', () => {
 
   test('a limit past 80% shows the running-hot band; save mode can be switched on', async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 1000, window: 200_000, percent: 1 }, rateLimits: [
       { kind: 'five_hour', percentUsed: 84, resetsAt: '2026-10-06T14:20:00Z' },
       { kind: 'seven_day', percentUsed: 40 },
@@ -2376,7 +2388,7 @@ describe('running hot and judge down', () => {
 
   test('a failing judge shows the judge-down band until it answers again', async ($, on) => {
     engine(on, { TYPESAFE_API_KEY: 'k' })
-    mock.clock(on)
+    clockOf(on)
     judgeSays(on, '{"model":"sonnet","effort":"low","why":"x"}')
     let status = 402
     on('http.fetch', () => ({ value: status === 200
@@ -2442,7 +2454,7 @@ describe('settings panel', () => {
 
   test('Open settings opens the panel; the slider, range and key are saved from it', async ($, on) => {
     engine(on, { USERPROFILE: 'C:/Users/x' })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const set: { key: string; value: unknown }[] = []
     on('config.set', (_$, e) => {
       set.push({ key: e.key, value: e.value })
@@ -2506,7 +2518,7 @@ describe('switching parts off', () => {
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 600_000, window: 1_000_000, percent: 60 } } }) as never)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     const guide = await $.ui.mount(DESK_BAND)
@@ -2524,7 +2536,7 @@ describe('switching parts off', () => {
 describe('the command file', () => {
   test('/fxmind:effort, as the app may name the command file, is answered by the mod', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const answer = await $.command.run({ command: 'fxmind:effort', args: 'settings' } as never)
     expect(String((answer as { text?: string }).text)).toContain('settings are open')
   })
@@ -2621,7 +2633,7 @@ describe('terminal bands', () => {
   for (const kind of ['swamp', 'cold', 'hot', 'down'] as const) {
     test(`${kind}: art on the right when wide, none at 80 columns; the effort row stays under it`, async ($, on) => {
       engine(on)
-      mock.clock(on)
+      clockOf(on)
       await start($, on)
       const guide = await $.ui.mount(at(120))
       await guide.press({ key: 'setup-close' })
@@ -2642,7 +2654,7 @@ describe('terminal bands', () => {
 
   test('Settings in a narrow terminal: cards keep their text, the header wraps, the bug link copies', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     const copied: string[] = []
     on('ui.copy', (_$, e) => {
       copied.push(e.text)
@@ -2687,9 +2699,10 @@ describe('dashboard', () => {
     await guide.unmount()
   }
 
-  test('cache-aware routing, live through the hooks: a cold Sonnet is skipped on a big warm Opus chat, Haiku moves, a cold chat moves, and a routed reply leaves the countdown alone', { options: { modelAuto: 'on' } } as never, async ($, on) => {
+  // Minutes to hours of one-second mock timers take several real seconds: past, or near, the kit's 5 s default.
+  test('cache-aware routing, live through the hooks: a cold Sonnet is skipped on a big warm Opus chat, Haiku moves, a cold chat moves, and a routed reply leaves the countdown alone', { options: { modelAuto: 'on' }, timeoutMs: 30_000 } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 100_000, window: 1_000_000, percent: 10 } } }) as never)
     let verdict = '{"model":"opus","effort":"high","why":"big refactor"}'
     on('model.complete', () => ({ value: { isAnswered: true as const, text: verdict, usage: USAGE } }))
@@ -2741,9 +2754,9 @@ describe('dashboard', () => {
       expect(looksLikeRedo(no)).toBe(false)
   })
 
-  test('a redone cheaper answer: the retry and the next prompts stay on the chat model, and stats count it', { options: { modelAuto: 'on' } } as never, async ($, on) => {
+  test('a redone cheaper answer: the retry and the next prompts stay on the chat model, and stats count it', { options: { modelAuto: 'on' }, timeoutMs: 30_000 } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 100_000, window: 1_000_000, percent: 10 } } }) as never)
     let verdict = '{"model":"opus","effort":"high","why":"big refactor"}'
     on('model.complete', () => ({ value: { isAnswered: true as const, text: verdict, usage: USAGE } }))
@@ -2850,19 +2863,19 @@ describe('dashboard', () => {
 
   test('light appearance, set in the settings: the band is drawn pale', { options: { layout: 'default', appearance: 'light' } } as never, async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await closeSetup($, DESK_BAND)
     const band = await $.ui.mount(DESK_BAND)
     const text = await drawn(band)
-    expect(text).toContain(lightHex('#141416', 'surface'))
-    expect(text).not.toContain('"backgroundColor":"#141416"')
+    expect(text).toContain(`"backgroundColor":"${lightHex('#15121f', 'surface')}"`)
+    expect(text).not.toContain('"backgroundColor":"#15121f"')
     await band.unmount()
   })
 
   test("auto appearance follows Claude Code's own theme row: light turns it pale, dark turns it back", { options: { layout: 'default' } } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     let claudeTheme = 'light'
     on('config.list', () => ({ value: [{ key: 'theme', label: 'Theme', kind: 'choice', value: claudeTheme, provider: { kind: 'engine' }, isLocked: false }] }) as never)
     await start($, on)
@@ -2872,7 +2885,9 @@ describe('dashboard', () => {
     await band.unmount()
     await mocked.advance(100)
     band = await $.ui.mount(DESK_BAND)
-    expect(await drawn(band)).toContain(lightHex('#141416', 'surface'))
+    const pale = await drawn(band)
+    expect(pale).toContain(`"backgroundColor":"${lightHex('#15121f', 'surface')}"`)
+    expect(pale).not.toContain('"backgroundColor":"#15121f"')
     await band.unmount()
     // Claude Code goes dark: within a few seconds the panels follow.
     claudeTheme = 'dark'
@@ -2881,13 +2896,13 @@ describe('dashboard', () => {
     await band.unmount()
     await mocked.advance(100)
     band = await $.ui.mount(DESK_BAND)
-    expect(await drawn(band)).toContain('"backgroundColor":"#141416"')
+    expect(await drawn(band)).toContain('"backgroundColor":"#15121f"')
     await band.unmount()
   })
 
   test('a new chat: Low picked by hand in another chat does not beat the effort the app is on when the first prompt goes', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('prompt.read', () => ({ value: { text: '', cursor: 0 } }) as never)
     on('prompt.fill', () => ({ isFilled: true }) as never)
     const sent = recordSteps(on)
@@ -2932,9 +2947,9 @@ describe('dashboard', () => {
     expect((await debug()).split(String.fromCharCode(10)).at(-1)).toBe('model used: claude-opus-5-5 at xhigh')
   })
 
-  test('a thank-you after a cheaper answer is not a redo', { options: { modelAuto: 'on' } } as never, async ($, on) => {
+  test('a thank-you after a cheaper answer is not a redo', { options: { modelAuto: 'on' }, timeoutMs: 30_000 } as never, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 100_000, window: 1_000_000, percent: 10 } } }) as never)
     let verdict = '{"model":"opus","effort":"high","why":"big refactor"}'
     on('model.complete', () => ({ value: { isAnswered: true as const, text: verdict, usage: USAGE } }))
@@ -3005,7 +3020,7 @@ describe('dashboard', () => {
 
   test('desktop: Auto switched off does not light the word up: it turns Off in white', DASH, async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('prompt.read', () => ({ value: { text: '', cursor: 0 } }) as never)
     on('prompt.fill', () => ({ isFilled: true }) as never)
     await start($, on)
@@ -3023,7 +3038,7 @@ describe('dashboard', () => {
 
   test("desktop: the band above the prompt at rest, with Auto, Handoff and settings; the footer is the app's own", DASH, async ($, on) => {
     engine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 180_000, window: 1_000_000, percent: 18 } } }) as never)
     await start($, on)
     await closeSetup($, DESK_BAND)
@@ -3054,7 +3069,7 @@ describe('dashboard', () => {
   test('Handoff button set to always: Handoff from the start, calm, no glow, with Compact beside it', { options: { layout: 'default', handoffButton: 'always' } } as never, async ($, on) => {
     engine(on)
     recordSteps(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 100_000, window: 1_000_000, percent: 10 } } }) as never)
     await start($, on)
     await closeSetup($, DESK_BAND)
@@ -3079,7 +3094,7 @@ describe('dashboard', () => {
   test('one button: Compact until the Haiku check says a handoff would suit; then Handoff, lit, with the reason', DASH, async ($, on) => {
     engine(on)
     recordSteps(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 400_000, window: 1_000_000, percent: 40 } } }) as never)
     let handoff: string | null = null
     const systems: string[] = []
@@ -3157,7 +3172,7 @@ describe('dashboard', () => {
 
   test("an alert takes the dashboard's place, and the dashboard comes back after it", DASH, async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await closeSetup($, DESK_BAND)
     await $.command.run({ command: 'fxmind-effort', args: 'hot' } as never)
@@ -3171,7 +3186,7 @@ describe('dashboard', () => {
 
   test('terminal: the same band with the effort row under it', DASH, async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on, 'terminal')
     const at = { plugin: 'fxmind', surface: 'terminal', ...BAND, props: { ...BAND.props, bodyColumns: 120, maxRows: 14 } } as never
     await closeSetup($, at)
@@ -3192,7 +3207,7 @@ describe('dashboard', () => {
 
   test("the minimal look draws no band and keeps the footer's buttons", { options: { layout: 'minimal' } } as never, async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await closeSetup($, DESK_BAND)
     await nothingDrawn($, DESK_BAND)
@@ -3218,7 +3233,7 @@ describe('a chat opened again', () => {
   test('two hours after its last response: the cache shows cold at once', async ($, on) => {
     engine(on)
     on('session.usage', () => ({ value: { context: { tokens: 500_000, window: 1_000_000, percent: 50 } } }) as never)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await closeSetup($)
     await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: 7200, prompt_cache_likely_expired: true } as never)
@@ -3229,7 +3244,7 @@ describe('a chat opened again', () => {
 
   test('a small chat that went cold shows no band: rereading it costs too little', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('session.usage', () => ({ value: { context: { tokens: 30_000, window: 1_000_000, percent: 3 } } }) as never)
     await start($, on)
     await closeSetup($)
@@ -3239,7 +3254,7 @@ describe('a chat opened again', () => {
 
   test('ten minutes after: the countdown goes on from where it was, no cold band', async ($, on) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     await start($, on)
     await closeSetup($)
     await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: 600, prompt_cache_likely_expired: false } as never)
@@ -3288,7 +3303,7 @@ describe('a message typed while a turn runs', () => {
     const says = { effort: 'high' }
     const asked = judgeSaysNow(on, says)
     const sent = recordSteps(on)
-    mock.clock(on)
+    clockOf(on)
     on('turn.complete', () => ({ text: '' }) as never)
 
     await $.prompt.submit({ text: 'refactor the whole auth module across the app', wait: false, origin: { kind: 'composer' } })
@@ -3342,8 +3357,10 @@ describe('updates', () => {
   const DESK = { options: { layout: 'default' } } as never
   /** A session with `installed` on disk and `latest` on main; records what the mod runs. */
   function world(on: On, v: { installed: string; latest: string; fails?: string; git?: string; installPath?: string; noCli?: (bin: string) => boolean; env?: Record<string, string> }) {
-    engine(on, v.env)
-    const clock = mock.clock(on)
+    // An install under plugins/cache: from the working copy the tests run in, no update is ever offered.
+    engine(on, { FXMIND_EFFORT_PLUGIN_ROOT: '/home/a/.claude/plugins/cache/fxmind/fxmind/1.0.0', ...v.env })
+    const clock = clockOf(on)
+    on('ui.toast', () => ({ value: undefined }) as never)
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('fs.read', (_$, e) => {
       if (String(e.path).replaceAll('\\', '/').endsWith('.claude-plugin/plugin.json')) return { value: JSON.stringify({ version: v.installed }) } as never
@@ -3534,6 +3551,17 @@ describe('updates', () => {
     await ui.unmount()
   })
 
+  test('a copy that is not under plugins/cache is offered no update, newer version out or not', DESK, async ($, on) => {
+    world(on, { installed: '1.0.0', latest: '1.0.1', env: { FXMIND_EFFORT_PLUGIN_ROOT: '/home/a/src/fxmind/plugins/fxmind' } })
+    await start($)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
+    await pastSetup(ui)
+    expect(await ui.find({ key: 'update-go' })).toBeUndefined()
+    expect(await drawn(ui)).not.toContain('is out')
+    await ui.unmount()
+  })
+
   test('nothing is offered when the installed version is the newest', DESK, async ($, on) => {
     world(on, { installed: '1.0.1', latest: '1.0.1' })
     await start($)
@@ -3598,7 +3626,6 @@ describe('updates', () => {
 
   test('Uninstall in the panel asks for a second press, then uninstalls and reloads', DESK, async ($, on) => {
     const w = world(on, { installed: '1.0.1', latest: '1.0.1' })
-    on('ui.toast', () => ({ value: undefined }) as never)
     await start($)
     await settle()
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
@@ -3670,7 +3697,6 @@ describe('updates', () => {
 
   test('with no claude anywhere, a failed update says the CLI is needed and how to get it', DESK, async ($, on) => {
     const { copied } = world(on, { installed: '1.0.0', latest: '1.0.1', noCli: () => true, env: { USERPROFILE: 'C:/Users/friend' } })
-    on('ui.toast', () => ({ value: undefined }) as never)
     await start($)
     await settle()
     const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
@@ -3713,7 +3739,7 @@ describe('agent panel', () => {
   } as never
   const start = async ($: Engine, on: On) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
     on('classic.SessionStart', () => ({}) as never)
@@ -3973,7 +3999,7 @@ describe('theme', () => {
 describe('language and the fxmind theme', () => {
   const start = async ($: Engine, on: On) => {
     engine(on)
-    mock.clock(on)
+    clockOf(on)
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
@@ -4016,7 +4042,7 @@ describe('language and the fxmind theme', () => {
 
   test('a setting saved in the web panel reaches the chat at the next tick', { options: { layout: 'default', language: 'en' } } as never, async ($, on) => {
     engine(on, { USERPROFILE: 'C:/Users/x' })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     const set: { key: string; value: unknown }[] = []
     on('config.set', (_$, e) => {
       set.push({ key: e.key, value: e.value })
@@ -4046,7 +4072,7 @@ describe('language and the fxmind theme', () => {
 
   test('a TypeSafe key pasted in the web panel wins over an older one in the settings', { options: { judge: 'jev', typesafeKey: 'old-key', language: 'en' } } as never, async ($, on) => {
     engine(on, { USERPROFILE: 'C:/Users/x' })
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     judgeSays(on, '{"model":"opus","effort":"low","why":"x"}')
     const auth: (string | undefined)[] = []
     on('http.fetch', (_$, e) => {
@@ -4163,7 +4189,7 @@ describe('removed Gate V never interrupts a session', () => {
   test('old pending file cannot inject a question or user prompt', async ($, on) => {
     mock.store(on)
     mock.env(on, { FXMIND_EFFORT_MODEL_UI: '1' })
-    mock.clock(on)
+    clockOf(on)
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
     on('session.cwd', () => ({ value: '/p' }) as never)
@@ -4197,6 +4223,7 @@ describe('removed Gate V never interrupts a session', () => {
 describe('prompt in a cold chat', () => {
   function coldEngine(on: On) {
     mock.store(on)
+    clockOf(on)
     mock.env(on, { FXMIND_EFFORT_MODEL_UI: '1' })
     on('ui.status', () => ({ value: undefined }))
     on('ui.toast', () => ({ value: undefined }) as never)
@@ -4225,7 +4252,7 @@ describe('prompt in a cold chat', () => {
 
   test('block: the prompt is held and left in the box; sent again, it goes in', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
     const { submitted, filled } = coldEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.command.run({ command: 'fxmind-effort', args: 'cold' })
     const first = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind: 'composer' } })
@@ -4239,7 +4266,7 @@ describe('prompt in a cold chat', () => {
 
   test('compact, the default: the chat is compacted, then the prompt is sent by itself', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
     const { ran, submitted } = coldEngine(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.command.run({ command: 'fxmind-effort', args: 'cold' })
     const first = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind: 'composer' } })
@@ -4249,42 +4276,82 @@ describe('prompt in a cold chat', () => {
     expect(submitted).toEqual(['fix the login'])
   })
 
-  test('a project thread or Remote Control: compacted in place, then the message goes on (never dropped)', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
+  const endTurn = ($: Engine) => $.turn.complete({ turnId: 't1', answer: 'done', durationMs: 1000, isAborted: false, reason: 'answer' } as never)
+
+  test('a project thread or Remote Control: the message goes on at once, and the chat is compacted after its turn', { options: { coldPrompt: 'block' } } as never, async ($, on) => {
     const { ran, submitted, filled } = coldEngine(on)
-    let compacts = 0
-    on('session.compact', () => {
-      compacts++
-      return { messages: [] } as never
-    })
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    on('model.complete', () => ({ value: { isAnswered: false as const, reason: 'off' } }) as never)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     for (const kind of ['projects-relay', 'bridge'] as const) {
       submitted.length = 0
+      ran.length = 0
       await $.command.run({ command: 'fxmind-effort', args: 'cold' })
       const r = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind } })
       expect((r as { drop?: string }).drop).toBeUndefined()
       expect(submitted).toEqual(['fix the login'])
+      await mocked.advance(10)
+      expect(ran).not.toContain('compact')
+      await endTurn($)
+      await mocked.advance(10)
+      expect(ran.filter(c => c === 'compact')).toEqual(['compact'])
+      await endTurn($)
+      await mocked.advance(10)
+      expect(ran.filter(c => c === 'compact')).toEqual(['compact'])
     }
-    expect(compacts).toBe(2)
-    expect(ran).not.toContain('compact')
     expect(filled).toEqual([])
   })
 
-  test('a thread whose compact is refused: the message still goes on and the card clears', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
-    const { submitted } = coldEngine(on)
-    on('session.compact', () => {
+  test('a thread whose compact is refused: the message went on and the card clears', { options: { coldPrompt: 'compact', layout: 'default' } } as never, async ($, on) => {
+    mock.store(on)
+    clockOf(on)
+    mock.env(on, { FXMIND_EFFORT_MODEL_UI: '1' })
+    on('ui.status', () => ({ value: undefined }))
+    const toasts: string[] = []
+    on('ui.toast', (_$, e) => {
+      toasts.push(String(e.text))
+      return { value: undefined } as never
+    })
+    on('session.messages', () => ({ value: [] }) as never)
+    on('session.model', () => ({ value: 'claude-opus-5-5' }))
+    on('command.list', () => ({ value: [] as never }))
+    on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
+    on('command.register', () => ({ value: undefined }) as never)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    let refused = 0
+    on('command.run', (_$, e) => {
+      if (e.command !== 'compact') return { text: 'ok' }
+      refused++
       throw new Error('a turn is running')
     })
+    const submitted: string[] = []
+    on('prompt.submit', (_$, e) => {
+      submitted.push(e.text)
+      return { text: e.text }
+    })
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
+    // The setup guide a first session opens would take the band, and hide the card whatever its state.
+    const guide = await $.ui.mount(DESK_BAND)
+    await guide.press({ key: 'setup-close' })
+    await guide.unmount()
     await $.command.run({ command: 'fxmind-effort', args: 'cold' })
     const r = await $.prompt.submit({ text: 'oi', wait: false, origin: { kind: 'projects-relay' } })
     expect((r as { drop?: string }).drop).toBeUndefined()
     expect(submitted).toEqual(['oi'])
+    await endTurn($)
+    await clockOf(on).advance(10)
+    expect(refused).toBe(1)
+    expect(toasts.join()).toContain('compact failed')
+    const band = await $.ui.mount(DESK_BAND)
+    expect(await drawn(band)).not.toContain('Compacting')
+    await band.unmount()
   })
 
   test('a message sent during a handoff is held: from the box it goes back in the box, from a thread it waits', { options: { coldPrompt: 'off' } } as never, async ($, on) => {
     const { submitted, filled } = coldEngine(on)
     on('model.fork', () => new Promise(() => undefined) as never)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.command.run({ command: 'fxmind-effort', args: 'handoff' })
     const typed = await $.prompt.submit({ text: 'fix the login', wait: false, origin: { kind: 'composer' } })
@@ -4297,19 +4364,20 @@ describe('prompt in a cold chat', () => {
   })
 
   test('a thread resumed in a new process: the size the app gave at the resume counts, so the cold chat is compacted', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
-    const { submitted } = coldEngine(on)
+    const { ran, submitted } = coldEngine(on)
     on('session.usage', () => ({ value: { context: { tokens: 0, window: 1_000_000, percent: 0 } } }) as never)
-    let compacts = 0
-    on('session.compact', () => {
-      compacts++
-      return { messages: [] } as never
-    })
-    mock.clock(on)
+    on('classic.SessionStart', () => ({}) as never)
+    on('turn.complete', (_$, e) => ({ text: e.answer }))
+    const mocked = clockOf(on)
+    // The mock clock starts at 0, where a countdown that ran out reads as none.
+    await mocked.advance(3 * 3600_000)
     await $.session.start({ cwd: '.', surface: 'desktop', isInteractive: true } as never)
     await $.classic.SessionStart({ source: 'resume', seconds_since_last_response: 7200, prompt_cache_likely_expired: true, context_tokens: 180_000 } as never)
     await $.prompt.submit({ text: 'e o crm?', wait: false, origin: { kind: 'projects-relay' } })
-    expect(compacts).toBe(1)
     expect(submitted).toEqual(['e o crm?'])
+    await endTurn($)
+    await mocked.advance(10)
+    expect(ran.filter(c => c === 'compact')).toEqual(['compact'])
   })
 
   test('a task notification on a cold chat is not held', { options: { coldPrompt: 'compact' } } as never, async ($, on) => {
@@ -4345,6 +4413,7 @@ describe('a repository without fxmind', () => {
   /** A git repository at /r; with `fxmind`, it has .fxmind/packs.json too. */
   const repo = (on: On, fxmind = false) => {
     mock.store(on)
+    clockOf(on)
     mock.env(on, { FXMIND_EFFORT_MODEL_UI: '1' })
     on('session.cwd', () => ({ value: '/r/src' }) as never)
     on('fs.exists', (_$, e) => ({ value: e.path === '/r/.git' || (fxmind && e.path === '/r/.fxmind/packs.json') }) as never)
@@ -4371,7 +4440,7 @@ describe('a repository without fxmind', () => {
 
   test('the band offers the install; Install asks the agent to set it up', { options: { projectSetup: 'ask' } } as never, async ($, on) => {
     const texts = repo(on)
-    mock.clock(on)
+    clockOf(on)
     await $.session.start({ cwd: '/r/src', surface: 'desktop', isInteractive: true } as never)
     await closeSetup($)
     const band = await $.ui.mount(DESK_BAND)
@@ -4386,7 +4455,7 @@ describe('a repository without fxmind', () => {
 
   test('Never here: the repository is not offered again', { options: { projectSetup: 'ask' } } as never, async ($, on) => {
     repo(on)
-    mock.clock(on)
+    clockOf(on)
     await $.session.start({ cwd: '/r/src', surface: 'desktop', isInteractive: true } as never)
     await closeSetup($)
     const band = await $.ui.mount(DESK_BAND)
@@ -4400,7 +4469,7 @@ describe('a repository without fxmind', () => {
 
   test('a repository with fxmind is not offered anything', { options: { projectSetup: 'ask' } } as never, async ($, on) => {
     repo(on, true)
-    mock.clock(on)
+    clockOf(on)
     await $.session.start({ cwd: '/r/src', surface: 'desktop', isInteractive: true } as never)
     await closeSetup($)
     const band = await $.ui.mount(DESK_BAND)
@@ -4421,7 +4490,7 @@ describe('a repository without fxmind', () => {
     on('command.list', () => ({ value: [] as never }))
     on('session.start', (_$, e) => ({ cwd: e.cwd }) as never)
     on('command.register', () => ({ value: undefined }) as never)
-    mock.clock(on)
+    clockOf(on)
     await $.session.start({ cwd: '/r/.claude/worktrees/oak', surface: 'desktop', isInteractive: true } as never)
     await closeSetup($)
     const band = await $.ui.mount(DESK_BAND)
@@ -4431,7 +4500,7 @@ describe('a repository without fxmind', () => {
 
   test('auto: the agent is asked to install it once', { options: { projectSetup: 'auto' } } as never, async ($, on) => {
     const texts = repo(on)
-    const mocked = mock.clock(on)
+    const mocked = clockOf(on)
     await $.session.start({ cwd: '/r/src', surface: 'desktop', isInteractive: true } as never)
     await mocked.advance(2000)
     expect(texts).toEqual([SETUP_PROMPT])

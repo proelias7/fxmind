@@ -1117,6 +1117,7 @@ let askJevUrl: EnvAsk
 let askJevKey: EnvAsk
 let askUserProfile: EnvAsk
 let askHome: EnvAsk
+let askPluginRoot: EnvAsk
 const envLog = ($: EngineInterface) => (askLog = askLog ?? $.env.get('FXMIND_EFFORT_LOG'))
 const envTemp = ($: EngineInterface) => (askTemp = askTemp ?? $.env.get('TEMP'))
 const envTmpdir = ($: EngineInterface) => (askTmpdir = askTmpdir ?? $.env.get('TMPDIR'))
@@ -1125,6 +1126,8 @@ const envJevUrl = ($: EngineInterface) => (askJevUrl = askJevUrl ?? $.env.get('J
 const envJevKey = ($: EngineInterface) => (askJevKey = askJevKey ?? $.env.get('TYPESAFE_API_KEY'))
 const envUserProfile = ($: EngineInterface) => (askUserProfile = askUserProfile ?? $.env.get('USERPROFILE'))
 const envHome = ($: EngineInterface) => (askHome = askHome ?? $.env.get('HOME'))
+// Stands in for the folder this copy runs from, for the update tests (they run from a working copy, never updatable).
+const envPluginRoot = ($: EngineInterface) => (askPluginRoot = askPluginRoot ?? $.env.get('FXMIND_EFFORT_PLUGIN_ROOT'))
 
 async function proofPath($: EngineInterface): Promise<string | undefined> {
   const named = await envLog($)
@@ -1331,14 +1334,18 @@ async function coldNow($: EngineInterface): Promise<boolean> {
 let resumedTokens = 0
 
 /** Prompts the person sends from somewhere other than this app's own prompt box: a project thread, Remote Control,
- * the SDK, a Slack or channel relay. There is no box to hold them in, so a cold chat is compacted first. */
+ * the SDK, a Slack or channel relay. There is no box to hold them in, so a cold chat is compacted after the reply. */
 export const REMOTE_PROMPT_KINDS = ['bridge', 'sdk', 'projects-relay', 'channel', 'slack-ping', 'coordinator', 'peer', 'peer-send-message', 'scheduled-trigger'] as const
 const isRemotePrompt = (kind: string) => (REMOTE_PROMPT_KINDS as readonly string[]).includes(kind)
+
+/** A message from a thread or Remote Control met a cold chat: compact it once its turn is over. */
+let compactAfterTurn = false
 
 /**
  * Holds back a prompt typed into a cold chat, per config.coldPrompt. block: it stays in the prompt box, and the same
  * prompt sent again goes in as is. compact: the chat is compacted (the app's own /compact), then the prompt is sent by
  * itself. A prompt with attachments is only held, since a resend carries the text alone. Undefined lets it through.
+ * From a thread or Remote Control it always goes through, and the chat is compacted after the turn.
  */
 export async function coldGuard(
   $: EngineInterface,
@@ -1351,12 +1358,11 @@ export async function coldGuard(
   const text = stripReminders(e.text)
   if (!text || text.startsWith('/')) return undefined
   if (remote) {
-    // No prompt box to hold it in (a project thread, Remote Control): the chat is compacted, then the message goes in
-    // as it came. With attachments it goes in as is, since a resend carries the text alone.
-    if (!(await coldNow($))) return undefined
-    // Compacted here and let through: a dropped message waited on a /compact queued for an idle the thread never
-    // reached, and the card stayed on "Compacting" (attachments go through as well, since nothing is resent).
-    await compactInline($)
+    // No prompt box to hold it in (a project thread, Remote Control), and the engine refuses a compact under the turn
+    // this hook holds (a headless session has no $.session.compact at all). So the message goes on at once, never
+    // held, and /compact runs after the reply: a cold compact reads the whole chat uncached just as the message does,
+    // so doing it then costs about the same and holds nobody.
+    if (await coldNow($)) compactAfterTurn = true
     return undefined
   }
   if (!(await coldNow($))) {
@@ -1723,43 +1729,14 @@ async function cacheTouched($: EngineInterface, usage: unknown) {
 /** How long a compaction may take before fxmind gives up on it: the card never stays on "Compacting" for good. */
 export const COMPACT_TIMEOUT_MS = 180_000
 /** The work, or a rejection once COMPACT_TIMEOUT_MS has passed. */
-function withCompactTimeout<T>($: EngineInterface, work: Promise<T>, ms = COMPACT_TIMEOUT_MS): Promise<T> {
+function withCompactTimeout<T>($: EngineInterface, work: Promise<T>): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     let done = false
-    $.clock.after(ms, () => {
+    $.clock.after(COMPACT_TIMEOUT_MS, () => {
       if (!done) reject(new Error('timed out'))
     })
     work.then(v => { done = true; resolve(v) }, err => { done = true; reject(err) })
   })
-}
-
-/**
- * A cold chat reached from a project thread or Remote Control: compacted in place, before the message goes on, with
- * $.session.compact (between turns, so nothing is queued behind a /compact that the thread never lets run). The
- * message is never held: when the compact is refused or takes too long, it goes on over the cold chat.
- */
-async function compactInline($: EngineInterface): Promise<void> {
-  if (await read($, isCompacting)) return
-  await update($, isCompacting, () => true)
-  await setHandoffCard($, 'compacting', false)
-  let compacted = false
-  try {
-    const r = (await withCompactTimeout($, Promise.resolve($.session.compact({})), 90_000)) as { skip?: string } | undefined
-    if (!r?.skip) {
-      cacheExpires = 0
-      resumedTokens = 0
-      await rememberCache($)
-      await update($, cacheLeft, () => null)
-      compacted = true
-    }
-  } catch (error) {
-    void proof($, `inline compact failed: ${error instanceof Error ? error.message : String(error)}`)
-  } finally {
-    await update($, isCompacting, () => false)
-    if (compacted) await setHandoffCard($, 'compacted', false)
-    else await update($, handoffCard, card => (card?.kind === 'compacting' ? null : card))
-    $.ui.invalidate('ui.render')
-  }
 }
 
 async function compactCold($: EngineInterface, note = '') {
@@ -1775,6 +1752,7 @@ async function compactCold($: EngineInterface, note = '') {
     await withCompactTimeout($, Promise.resolve($.command.run({ command: 'compact', args: note.trim() })))
     cacheExpires = 0
     resumedTokens = 0
+    compactAfterTurn = false
     await rememberCache($)
     await update($, cacheLeft, () => null)
     compacted = true
@@ -2045,6 +2023,7 @@ export async function finishHandoff($: EngineInterface) {
     }
     await update($, handoffStage, () => 'clearing')
     await $.command.run({ command: 'clear', args: '' })
+    compactAfterTurn = false
     // Under the first reply of the cleared chat, gone with the one after it.
     await setHandoffCard($, 'done', handoffFull)
     const held = takeHeld()
@@ -3323,9 +3302,10 @@ async function checkUpdate($: EngineInterface) {
     await update($, updateCheck, cur => (cur.startsWith('found ') ? 'idle' : cur))
     return
   }
-  if (!updatable($.plugin.root)) {
+  const root = (await envPluginRoot($)) || $.plugin.root
+  if (!updatable(root)) {
     // A newer version is out, but this chat runs a copy Update cannot replace (the account's synced copy, a folder).
-    lastUpdateCheck += `; this chat runs ${$.plugin.root}, which Update cannot replace: update it where it comes from (claude.ai plugins, git pull)`
+    lastUpdateCheck += `; this chat runs ${root}, which Update cannot replace: update it where it comes from (claude.ai plugins, git pull)`
     if (shown) await update($, updateCard, () => null)
     return
   }
@@ -4421,6 +4401,8 @@ export const register: Register = (on, options) => {
   applyTheme()
   pluginOptions = options
   on('session.compact', async ($, e, next) => {
+    // Compacted some other way (typed, automatic): the one owed after a cold message is not needed.
+    if (e.agentId === undefined && e.trigger !== 'precompute') compactAfterTurn = false
     // A subagent's own compaction, the session's model by choice: Claude Code's own.
     if (e.agentId !== undefined || config.compactWith !== 'haiku') return next(e)
     // Ahead-of-time summaries would be written by the chat's model and then not used: none.
@@ -4500,6 +4482,7 @@ export const register: Register = (on, options) => {
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
     const r = e as { source?: string; seconds_since_last_response?: number; prompt_cache_likely_expired?: boolean; context_tokens?: number }
+    if (r.source === 'clear' || r.source === 'compact') compactAfterTurn = false
     classicStart = { at: Date.now(), said: `${r.source ?? '?'}, ${r.seconds_since_last_response ?? '?'}s since reply, expired ${r.prompt_cache_likely_expired ?? '?'}` }
     if ((r.source === 'resume' || r.source === 'fork') && typeof r.context_tokens === 'number') resumedTokens = r.context_tokens
     if ((r.source === 'resume' || r.source === 'fork') && typeof r.seconds_since_last_response === 'number' && cacheExpires === 0) {
@@ -4542,6 +4525,12 @@ export const register: Register = (on, options) => {
         await update($, handoffStage, () => null)
         $.ui.toast(tr('fxmind: the handoff was not written, nothing was cleared'))
       }
+    }
+    // A cold message from a thread or Remote Control has had its reply: compact now. From a timer and unawaited, since
+    // the turn waits on this hook.
+    if (!e.agentId && compactAfterTurn) {
+      compactAfterTurn = false
+      if ((await read($, handoffStage)) === null && !(await read($, isCompacting))) $.clock.after(0, () => void compactCold($).catch(() => undefined))
     }
     return result
   })
