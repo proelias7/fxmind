@@ -52,7 +52,7 @@ const META_VERSION = "io.modelcontextprotocol/protocolVersion";
 const META_CLIENT_CAPS = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 const SERVER_INFO = { name: "fxmind", version: require("../package.json").version };
-const SERVER_CAPABILITIES = { tools: {} };
+const SERVER_CAPABILITIES = { tools: { listChanged: true } };
 // The tool list depends on env and installed version, so never let clients
 // cache results beyond a single read.
 const CACHE_HINTS = { ttlMs: 0, cacheScope: "private" };
@@ -837,6 +837,10 @@ const TOOL_DEFS = [
   // fxpilot: Windows with the fivem pack (tool group "fxpilot"); calls go to `fxpilot mcp`.
   ...fxpilot.TOOL_DEFS,
 ];
+// fxpilot's schemas follow the installed release and can change mid-process (fxpilot.js updates its
+// array in place): the tail of TOOL_DEFS is only the startup snapshot, listTools reads the live one.
+const FXPILOT_TOOLS_AT = TOOL_DEFS.length - fxpilot.TOOL_DEFS.length;
+const liveToolDefs = () => [...TOOL_DEFS.slice(0, FXPILOT_TOOLS_AT), ...fxpilot.TOOL_DEFS];
 
 let activeHostThreadId = null;
 let pendingCalls = 0;
@@ -1367,7 +1371,7 @@ function listTools(root = targetRoot(), env = process.env, platform = process.pl
   const groups = enabledToolGroups(root, env, platform);
   const readonly = isReadonly(env);
   const hidden = supersededTools(root, groups);
-  return TOOL_DEFS.filter((tool) => {
+  return liveToolDefs().filter((tool) => {
     if (readonly && !READONLY_TOOLS.has(tool.name)) return false;
     if (hidden.has(tool.name)) return false;
     const group = toolGroupOf(tool.name);
@@ -1785,6 +1789,8 @@ function startServer() {
 }
 
 if (require.main === module) {
+  // A newer fxpilot release installed mid-process changes its tools: tell the client to re-list.
+  fxpilot.onToolsChanged(() => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
   startServer();
 }
 

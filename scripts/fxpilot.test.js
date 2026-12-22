@@ -183,3 +183,137 @@ describe("fxpilot MCP client", () => {
     await assert.rejects(client.listTools(), /não li server\.cfg/);
   });
 });
+
+// ---- auto-update ----
+
+const crypto = require("crypto");
+const sha = (buf) => crypto.createHash("sha256").update(buf).digest("hex");
+
+function release(version, toolNames = ["game_run", "new_tool"]) {
+  const exe = Buffer.from(`exe ${version}`);
+  const ui = Buffer.from(`ui ${version}`);
+  const zip = makeZip([[`fxpilot-v${version}/fxpilot.exe`, exe], [`fxpilot-v${version}/fxpilot-ui.exe`, ui]]);
+  const tools = Buffer.from(JSON.stringify(toolNames.map((name) => ({ name, description: "x", inputSchema: { type: "object" } }))));
+  const manifest = {
+    version, tag: `v${version}`, archive: `fxpilot-v${version}-windows-x64.zip`, archiveSHA: sha(zip),
+    files: { "fxpilot.exe": sha(exe), "fxpilot-ui.exe": sha(ui) }, tools: "fxpilot-tools.json", toolsSHA: sha(tools),
+  };
+  const assets = {
+    "https://github.com/proelias7/fxpilot/releases/latest/download/fxpilot-manifest.json": Buffer.from(JSON.stringify(manifest)),
+    [`https://github.com/proelias7/fxpilot/releases/download/v${version}/${manifest.archive}`]: zip,
+    [`https://github.com/proelias7/fxpilot/releases/download/v${version}/fxpilot-tools.json`]: tools,
+  };
+  const fetch = async (url) => {
+    if (!assets[url]) throw new Error(`HTTP 404 ${url}`);
+    return assets[url];
+  };
+  return { manifest, assets, fetch };
+}
+
+const bump = (patch) => { const [a, b, c] = fxpilot.VERSION.split(".").map(Number); return `${a}.${b}.${c + patch}`; };
+
+describe("fxpilot auto-update", () => {
+  let home;
+  let env;
+  beforeEach(() => {
+    home = fs.mkdtempSync(path.join(os.tmpdir(), "fxpilot-home-"));
+    env = { FXMIND_AGENT_DESKTOP_DIR: home };
+  });
+  afterEach(() => fs.rmSync(home, { recursive: true, force: true }));
+
+  it("compares semver and rejects non x.y.z", () => {
+    assert.ok(fxpilot.compareSemver("0.1.10", "0.1.9") > 0);
+    assert.ok(fxpilot.compareSemver("0.1.2", "0.1.2") === 0);
+    assert.ok(fxpilot.compareSemver("1.0.0", "0.9.9") > 0);
+    assert.ok(Number.isNaN(fxpilot.compareSemver("1.0", "1.0.0")));
+  });
+
+  it("validates manifest shape", () => {
+    const { manifest } = release("9.1.0");
+    assert.ok(fxpilot.validateManifest(manifest));
+    for (const bad of [
+      { ...manifest, version: "9.1" },
+      { ...manifest, tag: "v9.1.1" },
+      { ...manifest, archive: "evil.zip" },
+      { ...manifest, archive: "fxpilot-v9.1.0-windows-x64.zip/../x" },
+      { ...manifest, archiveSHA: "abc" },
+      { ...manifest, files: { "fxpilot.exe": manifest.files["fxpilot.exe"] } },
+      { ...manifest, toolsSHA: "zz" },
+      { ...manifest, tools: "other.json" },
+      null,
+      "x",
+    ]) assert.equal(fxpilot.validateManifest(bad), null);
+  });
+
+  it("fetches, caches and re-checks only after 6 hours", async () => {
+    const r = release(bump(1));
+    let calls = 0;
+    const fetch = async (url, deadline, max) => { calls += 1; assert.equal(max, 64 << 10); return r.fetch(url); };
+    let now = 1_000_000;
+    const opts = { fetch, now: () => now };
+    assert.equal((await fxpilot.latestManifest(env, opts)).version, bump(1));
+    assert.equal(calls, 1);
+    now += 5 * 3600_000;
+    await fxpilot.latestManifest(env, opts);
+    assert.equal(calls, 1, "fresh cache");
+    now += 2 * 3600_000;
+    await fxpilot.latestManifest(env, opts);
+    assert.equal(calls, 2, "stale cache re-checked");
+  });
+
+  it("uses the cache when the fetch fails and the bundled pin when there is none", async () => {
+    const failing = { fetch: async () => { throw new Error("offline"); }, now: () => 5 };
+    assert.equal(await fxpilot.latestManifest(env, failing), null);
+    const r = release(bump(1));
+    await fxpilot.latestManifest(env, { fetch: r.fetch, now: () => 10 });
+    const later = { fetch: async () => { throw new Error("offline"); }, now: () => 10 + 7 * 3600_000 };
+    assert.equal((await fxpilot.latestManifest(env, later)).version, bump(1));
+  });
+
+  it("never picks a version lower than the bundled one, and honors the opt-outs", async () => {
+    const r = release("0.0.1");
+    assert.equal(await fxpilot.latestManifest(env, { fetch: r.fetch, now: () => 1 }), null);
+    const up = release(bump(1));
+    assert.equal(await fxpilot.latestManifest({ ...env, FXPILOT_VERSION: "0.1.0" }, { fetch: up.fetch }), null);
+    assert.equal(await fxpilot.latestManifest({ ...env, FXPILOT_AUTO_UPDATE: "0" }, { fetch: up.fetch }), null);
+  });
+
+  it("installs the latest release with verified files and tools, then reuses it", async () => {
+    const r = release(bump(1));
+    let downloads = 0;
+    const fetch = async (url, ...rest) => { downloads += 1; return r.fetch(url, ...rest); };
+    const exe = await fxpilot.ensureBinary(env, { fetch, now: () => 1 });
+    const dir = fxpilot.toolsDir(env, bump(1));
+    assert.equal(exe, path.join(dir, "fxpilot.exe"));
+    assert.ok(fs.existsSync(path.join(dir, "ready")));
+    assert.equal(fxpilot.installedVersion(env), bump(1));
+    assert.equal(fxpilot.installedExe(env), exe);
+    assert.ok(fxpilot.TOOL_NAMES.has("new_tool"), "tool set updated in place");
+    assert.ok(fxpilot.TOOL_DEFS.some((tool) => tool.name === "new_tool"));
+    const before = downloads;
+    await fxpilot.ensureBinary(env, { fetch, now: () => 2 });
+    assert.equal(downloads, before, "no new downloads");
+    assert.ok(fxpilot.loadToolDefs(env).some((tool) => tool.name === "new_tool"));
+    assert.ok(!fxpilot.loadToolDefs({ ...env, FXPILOT_VERSION: "x" }).some((tool) => tool.name === "new_tool"));
+    fxpilot.TOOL_NAMES.delete("new_tool");
+  });
+
+  it("falls back to the newest installed build when the new release fails verification", async () => {
+    const ok = release(bump(1));
+    await fxpilot.ensureBinary(env, { fetch: ok.fetch, now: () => 1 });
+    const bad = release(bump(2));
+    const tampered = async (url) => (url.endsWith(".zip") ? Buffer.from("garbage") : bad.fetch(url));
+    const exe = await fxpilot.ensureBinary(env, { fetch: tampered, now: () => 1 + 7 * 3600_000 });
+    assert.equal(exe, path.join(fxpilot.toolsDir(env, bump(1)), "fxpilot.exe"));
+    assert.equal(fs.existsSync(path.join(fxpilot.toolsDir(env, bump(2)), "ready")), false, "no ready marker");
+  });
+
+  it("serves bundled tool schemas when no verified install exists, and ignores a tampered tools file", async () => {
+    assert.equal(fxpilot.loadToolDefs(env), require("./lib/fxpilot-tools.json"));
+    const r = release(bump(1));
+    await fxpilot.ensureBinary(env, { fetch: r.fetch, now: () => 1 });
+    fs.writeFileSync(path.join(fxpilot.toolsDir(env, bump(1)), "fxpilot-tools.json"), "[]");
+    assert.equal(fxpilot.loadToolDefs(env), require("./lib/fxpilot-tools.json"));
+    fxpilot.TOOL_NAMES.delete("new_tool");
+  });
+});

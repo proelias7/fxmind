@@ -6,15 +6,22 @@
  * taking the user's keyboard, mouse or focus. fxmind ships it as part of the
  * `fivem` pack:
  *
- *   - a pinned release is downloaded on first use into ~/.fxmind/tools/fxpilot/<version>/,
- *     archive and exe SHA-256 checked (like lib/agent-desktop.js);
+ *   - the latest fxpilot release is downloaded on first use into
+ *     ~/.fxmind/tools/fxpilot/<version>/, archive, exe and tool-schema SHA-256 checked
+ *     against the release's `fxpilot-manifest.json` (like lib/agent-desktop.js). The
+ *     manifest is re-checked at most every 6 h and cached; nothing is bumped by hand;
  *   - .fxmind/fxpilot/fxpilot.toml is written from what the project shows (server
  *     folder, FXServer, cfg, FiveM client, MariaDB); unknown values stay `<...>`;
  *   - the fxmind MCP serves fxpilot's tools itself: each call is forwarded to a
  *     long-lived `fxpilot mcp` child, so there is no second MCP to register.
  *
- * Windows only, like fxpilot. FXPILOT_EXE points at a local build instead of the
- * pinned release (development of fxpilot itself).
+ * The VERSION/BUILD pin below is only the offline fallback (no network, no cached
+ * manifest, releases without a manifest). Tool schemas come from the newest verified
+ * installed version's fxpilot-tools.json, else from lib/fxpilot-tools.json.
+ *
+ * Windows only, like fxpilot. FXPILOT_EXE points at a local build (development of
+ * fxpilot itself); FXPILOT_VERSION (any value) or FXPILOT_AUTO_UPDATE=0 pin the
+ * bundled release and disable update checks.
  */
 "use strict";
 
@@ -37,13 +44,18 @@ const BUILD = {
   },
 };
 const MAX_ARCHIVE_BYTES = 64 << 20;
+const MAX_MANIFEST_BYTES = 64 << 10;
+const MAX_TOOLS_BYTES = 4 << 20;
+const MANIFEST_URL = "https://github.com/proelias7/fxpilot/releases/latest/download/fxpilot-manifest.json";
+const RELEASES_URL = "https://github.com/proelias7/fxpilot/releases/download/";
+const MANIFEST_TIMEOUT_MS = 8_000;
+const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
+const FAILED_CHECK_BACKOFF_MS = 10 * 60_000;
+const TOOLS_FILE = "fxpilot-tools.json";
+const READY_FILE = "ready";
 const CALL_TIMEOUT_MS = 10 * 60_000;
 const START_TIMEOUT_MS = 20_000;
-
-// Tool schemas of the pinned release, captured from its `tools/list`
-// (regenerate with: node scripts/fxpilot.js --dump-tools <fxpilot.exe> <fxpilot.toml>).
-const TOOL_DEFS = require("./lib/fxpilot-tools.json");
-const TOOL_NAMES = new Set(TOOL_DEFS.map((tool) => tool.name));
+const BUNDLED_TOOLS = require("./lib/fxpilot-tools.json");
 
 /** fxmind tools that fxpilot replaces once it is configured: RCON and the temporary NUI wire. */
 const REPLACED_TOOLS = new Set([
@@ -65,9 +77,16 @@ function supported(platform = process.platform) {
   return platform === "win32";
 }
 
-function toolsDir(env = process.env) {
-  const home = env.FXMIND_AGENT_DESKTOP_DIR || path.join(os.homedir(), ".fxmind");
-  return path.join(home, "tools", "fxpilot", VERSION);
+function homeDir(env = process.env) {
+  return env.FXMIND_AGENT_DESKTOP_DIR || path.join(os.homedir(), ".fxmind");
+}
+
+function toolsRoot(env = process.env) {
+  return path.join(homeDir(env), "tools", "fxpilot");
+}
+
+function toolsDir(env = process.env, version = VERSION) {
+  return path.join(toolsRoot(env), version);
 }
 
 function configPath(root) {
@@ -85,16 +104,16 @@ function fileSHA(file) {
   }
 }
 
-// ---- pinned release ----
+// ---- releases ----
 
-function download(url, deadline, redirects = 0) {
+function download(url, deadline, maxBytes = MAX_ARCHIVE_BYTES, redirects = 0) {
   return new Promise((resolve, reject) => {
     if (redirects > 5) return reject(new FxpilotError("download: too many redirects"));
     const request = https.get(url, { headers: { "User-Agent": "fxmind" } }, (response) => {
       const { statusCode, headers } = response;
       if (statusCode >= 300 && statusCode < 400 && headers.location) {
         response.resume();
-        resolve(download(new URL(headers.location, url).toString(), deadline, redirects + 1));
+        resolve(download(new URL(headers.location, url).toString(), deadline, maxBytes, redirects + 1));
         return;
       }
       if (statusCode !== 200) {
@@ -106,8 +125,8 @@ function download(url, deadline, redirects = 0) {
       let size = 0;
       response.on("data", (chunk) => {
         size += chunk.length;
-        if (size > MAX_ARCHIVE_BYTES) {
-          request.destroy(new FxpilotError("download: archive is too large"));
+        if (size > maxBytes) {
+          request.destroy(new FxpilotError("download: file is too large"));
           return;
         }
         chunks.push(chunk);
@@ -160,45 +179,319 @@ function extractZip(archive, wanted) {
   return found;
 }
 
-/** Path of fxpilot.exe when it is already in place (FXPILOT_EXE or the verified pinned build), else null. */
-function installedExe(env = process.env) {
-  if (env.FXPILOT_EXE) return fs.existsSync(env.FXPILOT_EXE) ? env.FXPILOT_EXE : null;
-  const exe = path.join(toolsDir(env), "fxpilot.exe");
-  return fs.existsSync(exe) ? exe : null;
+// ---- versions, manifest, installed builds ----
+
+const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)$/;
+const SHA_RE = /^[0-9a-f]{64}$/;
+const ARCHIVE_RE = /^fxpilot-v[\d.]+-windows-x64\.zip$/;
+const EXE_NAMES = Object.keys(BUILD.files);
+
+function parseSemver(value) {
+  const match = SEMVER_RE.exec(String(value));
+  return match ? match.slice(1).map(Number) : null;
 }
 
-let installing = null;
+/** <0, 0, >0 like a - b; NaN when either is not x.y.z. */
+function compareSemver(a, b) {
+  const x = parseSemver(a);
+  const y = parseSemver(b);
+  if (!x || !y) return NaN;
+  for (let i = 0; i < 3; i += 1) if (x[i] !== y[i]) return x[i] - y[i];
+  return 0;
+}
 
-/** Ensures the pinned release in ~/.fxmind/tools/fxpilot/<version>/ and returns fxpilot.exe. */
-function ensureBinary(env = process.env) {
-  if (env.FXPILOT_EXE) {
-    return fs.existsSync(env.FXPILOT_EXE)
-      ? Promise.resolve(env.FXPILOT_EXE)
-      : Promise.reject(new FxpilotError(`FXPILOT_EXE not found: ${env.FXPILOT_EXE}`));
+/** The bundled pin as a build (same shape as a validated manifest). */
+function bundledBuild() {
+  return { version: VERSION, tag: `v${VERSION}`, archive: BUILD.archive, archiveSHA: BUILD.archiveSHA, files: { ...BUILD.files }, tools: null, toolsSHA: null, bundled: true };
+}
+
+/** A release manifest checked for shape and normalized, or null when it is not trustworthy. */
+function validateManifest(manifest) {
+  if (!manifest || typeof manifest !== "object") return null;
+  const { version, tag, archive, archiveSHA, files, tools, toolsSHA } = manifest;
+  if (typeof version !== "string" || !parseSemver(version)) return null;
+  if (tag !== `v${version}`) return null;
+  if (typeof archive !== "string" || !ARCHIVE_RE.test(archive) || archive !== `fxpilot-v${version}-windows-x64.zip`) return null;
+  if (!SHA_RE.test(archiveSHA || "")) return null;
+  if (!files || typeof files !== "object") return null;
+  const checked = {};
+  for (const name of EXE_NAMES) {
+    if (!SHA_RE.test(files[name] || "")) return null;
+    checked[name] = files[name];
   }
-  const dir = toolsDir(env);
-  const names = Object.keys(BUILD.files);
-  if (names.every((name) => fileSHA(path.join(dir, name)) === BUILD.files[name])) {
-    return Promise.resolve(path.join(dir, "fxpilot.exe"));
+  if (tools !== TOOLS_FILE || !SHA_RE.test(toolsSHA || "")) return null;
+  return { version, tag, archive, archiveSHA, files: checked, tools, toolsSHA, bundled: false };
+}
+
+/** FXPILOT_VERSION (any value) or FXPILOT_AUTO_UPDATE=0 keep the bundled pin and skip every check. */
+function autoUpdateDisabled(env = process.env) {
+  return Boolean(env.FXPILOT_VERSION) || String(env.FXPILOT_AUTO_UPDATE || "").trim() === "0";
+}
+
+function readJSON(file) {
+  try {
+    return JSON.parse(fs.readFileSync(file, "utf8"));
+  } catch {
+    return null;
   }
-  if (!installing) {
-    installing = (async () => {
+}
+
+function writeFileAtomic(dest, data) {
+  const tmp = `${dest}.tmp`;
+  fs.writeFileSync(tmp, data);
+  fs.rmSync(dest, { force: true });
+  fs.renameSync(tmp, dest);
+}
+
+const latestFile = (env) => path.join(toolsRoot(env), "latest.json");
+const lastFailure = { at: 0 };
+
+/** The cached manifest and when it was fetched, or null. */
+function cachedManifest(env = process.env) {
+  const cache = readJSON(latestFile(env));
+  const manifest = cache && validateManifest(cache.manifest);
+  return manifest ? { manifest, checkedAt: Number(cache.checkedAt) || 0 } : null;
+}
+
+/**
+ * The latest release manifest, or null (use the bundled pin). Fetched at most every
+ * 6 h and cached in <home>/tools/fxpilot/latest.json; a failed fetch falls back to the
+ * cache. A version lower than the bundled one is never returned.
+ * opts: { fetch(url, deadline, maxBytes) -> Buffer, now() -> ms, force }.
+ */
+async function latestManifest(env = process.env, opts = {}) {
+  if (autoUpdateDisabled(env)) return null;
+  const now = opts.now ? opts.now() : Date.now();
+  const cache = cachedManifest(env);
+  const usable = (entry) => (entry && compareSemver(entry.manifest.version, VERSION) > 0 ? entry.manifest : null);
+  if (!opts.force && cache && now - cache.checkedAt >= 0 && now - cache.checkedAt < CHECK_INTERVAL_MS) return usable(cache);
+  if (!opts.force && !opts.fetch && now - lastFailure.at >= 0 && now - lastFailure.at < FAILED_CHECK_BACKOFF_MS) return usable(cache);
+  const fetcher = opts.fetch || download;
+  try {
+    const body = await fetcher(MANIFEST_URL, now + MANIFEST_TIMEOUT_MS, MAX_MANIFEST_BYTES);
+    const manifest = validateManifest(JSON.parse(Buffer.from(body).toString("utf8")));
+    if (!manifest) throw new FxpilotError("fxpilot manifest is invalid");
+    try {
+      fs.mkdirSync(toolsRoot(env), { recursive: true });
+      writeFileAtomic(latestFile(env), JSON.stringify({ checkedAt: now, manifest }));
+    } catch {
+      // Cache is best effort.
+    }
+    return usable({ manifest });
+  } catch {
+    lastFailure.at = now;
+    return usable(cache);
+  }
+}
+
+/** The build to run: the latest manifest when newer than the bundled pin, else the bundled pin. */
+async function resolveBuild(env = process.env, opts = {}) {
+  const manifest = await latestManifest(env, opts);
+  return manifest || bundledBuild();
+}
+
+function filesMatch(dir, build) {
+  return EXE_NAMES.every((name) => fileSHA(path.join(dir, name)) === build.files[name]);
+}
+
+/** True when the build is fully in `dir`: exe hashes match and (manifest builds) the ready marker and tool schemas agree. */
+function isInstalled(dir, build) {
+  if (!filesMatch(dir, build)) return false;
+  if (build.bundled) return true;
+  const marker = readJSON(path.join(dir, READY_FILE));
+  return Boolean(marker && marker.version === build.version && marker.toolsSHA === build.toolsSHA && fileSHA(path.join(dir, TOOLS_FILE)) === build.toolsSHA);
+}
+
+/** Versions with a ready marker, newest first: [{ version, dir, marker }] (marker not re-hashed; see isInstalled). */
+function listInstalled(env = process.env) {
+  let names = [];
+  try {
+    names = fs.readdirSync(toolsRoot(env));
+  } catch {
+    return [];
+  }
+  const out = [];
+  for (const version of names) {
+    if (!parseSemver(version)) continue;
+    const dir = path.join(toolsRoot(env), version);
+    const marker = readJSON(path.join(dir, READY_FILE));
+    if (marker && marker.version === version && marker.files && SHA_RE.test(marker.toolsSHA || marker.archiveSHA || "")) out.push({ version, dir, marker });
+  }
+  return out.sort((a, b) => compareSemver(b.version, a.version));
+}
+
+/** Installed build as a build object, rebuilt from its ready marker (null if it lacks what isInstalled needs). */
+function buildFromMarker(entry) {
+  const m = entry.marker;
+  const build = validateManifest({ ...m, tools: m.tools || TOOLS_FILE });
+  return build && build.version === entry.version ? build : null;
+}
+
+/** Tool schemas of the newest installed release newer than the bundled pin (sync, cheap), else null. */
+function installedToolDefs(env = process.env) {
+  for (const entry of listInstalled(env)) {
+    if (!(compareSemver(entry.version, VERSION) > 0)) break;
+    const file = path.join(entry.dir, TOOLS_FILE);
+    try {
+      const text = fs.readFileSync(file);
+      if (sha256(text) !== entry.marker.toolsSHA) continue;
+      const defs = JSON.parse(text.toString("utf8"));
+      if (Array.isArray(defs) && defs.length && defs.every((tool) => tool && typeof tool.name === "string")) return { version: entry.version, defs };
+    } catch {
+      // Try the next older build.
+    }
+  }
+  return null;
+}
+
+/** Tool schemas to serve: the newest verified installed release, else the bundled lib/fxpilot-tools.json. */
+function loadToolDefs(env = process.env) {
+  if (autoUpdateDisabled(env)) return BUNDLED_TOOLS;
+  const installed = installedToolDefs(env);
+  return installed ? installed.defs : BUNDLED_TOOLS;
+}
+
+// Exported by reference and updated in place (see applyToolDefs).
+const TOOL_DEFS = [...loadToolDefs()];
+const TOOL_NAMES = new Set(TOOL_DEFS.map((tool) => tool.name));
+const toolListeners = new Set();
+
+/** Calls `listener` after the served tool set changed (mid-process update). */
+function onToolsChanged(listener) {
+  toolListeners.add(listener);
+  return () => toolListeners.delete(listener);
+}
+
+function applyToolDefs(defs) {
+  if (JSON.stringify(defs) === JSON.stringify(TOOL_DEFS)) return false;
+  TOOL_DEFS.splice(0, TOOL_DEFS.length, ...defs);
+  TOOL_NAMES.clear();
+  for (const tool of defs) TOOL_NAMES.add(tool.name);
+  for (const listener of toolListeners) {
+    try {
+      listener();
+    } catch {
+      // A listener must not break an update.
+    }
+  }
+  return true;
+}
+
+/** Version whose exe runs now: the newest ready install, else the bundled pin. */
+function installedVersion(env = process.env) {
+  if (autoUpdateDisabled(env)) return VERSION;
+  const entry = listInstalled(env).find((candidate) => fs.existsSync(path.join(candidate.dir, "fxpilot.exe")));
+  return entry && compareSemver(entry.version, VERSION) > 0 ? entry.version : VERSION;
+}
+
+/** Path of fxpilot.exe when it is already in place (FXPILOT_EXE or the newest installed build), else null. */
+function installedExe(env = process.env) {
+  if (env.FXPILOT_EXE) return fs.existsSync(env.FXPILOT_EXE) ? env.FXPILOT_EXE : null;
+  const exe = path.join(toolsDir(env, installedVersion(env)), "fxpilot.exe");
+  if (fs.existsSync(exe)) return exe;
+  const bundled = path.join(toolsDir(env, VERSION), "fxpilot.exe");
+  return fs.existsSync(bundled) ? bundled : null;
+}
+
+const installing = new Map();
+
+/** Downloads and verifies `build` into its version dir (atomic writes, ready marker last). */
+function installBuild(env, build, opts = {}) {
+  const key = `${toolsRoot(env)}\n${build.version}`;
+  if (!installing.has(key)) {
+    installing.set(key, (async () => {
+      const fetcher = opts.fetch || download;
+      const dir = toolsDir(env, build.version);
       fs.mkdirSync(dir, { recursive: true });
-      const archive = await download(RELEASE_URL + BUILD.archive, Date.now() + 180_000);
-      if (sha256(archive) !== BUILD.archiveSHA) throw new FxpilotError("fxpilot archive SHA-256 does not match");
-      const files = extractZip(archive, names);
-      for (const name of names) {
-        if (sha256(files[name]) !== BUILD.files[name]) throw new FxpilotError(`${name} SHA-256 does not match`);
-        const dest = path.join(dir, name);
-        const tmp = `${dest}.tmp`;
-        fs.writeFileSync(tmp, files[name]);
-        fs.rmSync(dest, { force: true });
-        fs.renameSync(tmp, dest);
+      fs.rmSync(path.join(dir, READY_FILE), { force: true });
+      const archive = await fetcher(`${RELEASES_URL}${build.tag}/${build.archive}`, Date.now() + 180_000, MAX_ARCHIVE_BYTES);
+      if (sha256(archive) !== build.archiveSHA) throw new FxpilotError("fxpilot archive SHA-256 does not match");
+      const files = extractZip(archive, EXE_NAMES);
+      for (const name of EXE_NAMES) {
+        if (sha256(files[name]) !== build.files[name]) throw new FxpilotError(`${name} SHA-256 does not match`);
       }
-      return path.join(dir, "fxpilot.exe");
-    })().finally(() => { installing = null; });
+      let tools = null;
+      if (!build.bundled) {
+        tools = await fetcher(`${RELEASES_URL}${build.tag}/${build.tools}`, Date.now() + 60_000, MAX_TOOLS_BYTES);
+        if (sha256(tools) !== build.toolsSHA) throw new FxpilotError("fxpilot tools SHA-256 does not match");
+        const defs = JSON.parse(Buffer.from(tools).toString("utf8"));
+        if (!Array.isArray(defs) || !defs.length) throw new FxpilotError("fxpilot tools list is empty");
+      }
+      for (const name of EXE_NAMES) writeFileAtomic(path.join(dir, name), files[name]);
+      if (tools) writeFileAtomic(path.join(dir, TOOLS_FILE), tools);
+      const marker = { version: build.version, tag: build.tag, archive: build.archive, archiveSHA: build.archiveSHA, files: build.files, tools: build.tools || undefined, toolsSHA: build.toolsSHA || undefined };
+      writeFileAtomic(path.join(dir, READY_FILE), JSON.stringify(marker));
+    })().finally(() => { installing.delete(key); }));
   }
-  return installing;
+  return installing.get(key);
+}
+
+let activeVersion = null;
+
+/** Switches to `version`: serves its tools and stops `fxpilot mcp` children of other builds. */
+function activate(env, version, exe) {
+  if (activeVersion === version) return;
+  activeVersion = version;
+  for (const [key, client] of [...clients]) {
+    if (client.command !== exe) {
+      client.stop();
+      clients.delete(key);
+    }
+  }
+  const entry = installedToolDefs(env);
+  if (autoUpdateDisabled(env) || !entry || entry.version !== version) applyToolDefs(loadToolDefs(env));
+  else applyToolDefs(entry.defs);
+}
+
+/** Ensures `build` is installed and returns its fxpilot.exe. */
+async function ensureBuild(env, build, opts) {
+  const dir = toolsDir(env, build.version);
+  if (!isInstalled(dir, build)) await installBuild(env, build, opts);
+  return path.join(dir, "fxpilot.exe");
+}
+
+/**
+ * Ensures the latest fxpilot release (manifest) in ~/.fxmind/tools/fxpilot/<version>/ and
+ * returns fxpilot.exe. If that fails: the newest installed verified build, then the bundled pin.
+ * opts: { fetch, now } for tests.
+ */
+async function ensureBinary(env = process.env, opts = {}) {
+  if (env.FXPILOT_EXE) {
+    if (!fs.existsSync(env.FXPILOT_EXE)) throw new FxpilotError(`FXPILOT_EXE not found: ${env.FXPILOT_EXE}`);
+    return env.FXPILOT_EXE;
+  }
+  const done = (build, exe) => {
+    activate(env, build.version, exe);
+    return exe;
+  };
+  const target = await resolveBuild(env, opts);
+  try {
+    return done(target, await ensureBuild(env, target, opts));
+  } catch (error) {
+    if (target.bundled) throw error;
+    for (const entry of listInstalled(env)) {
+      const build = buildFromMarker(entry);
+      if (build && compareSemver(build.version, target.version) < 0 && isInstalled(entry.dir, build)) {
+        return done(build, path.join(entry.dir, "fxpilot.exe"));
+      }
+    }
+    const bundled = bundledBuild();
+    try {
+      return done(bundled, await ensureBuild(env, bundled, opts));
+    } catch {
+      throw error;
+    }
+  }
+}
+
+let lastKick = 0;
+
+/** Starts an update check/download without waiting; errors are swallowed. */
+function backgroundUpdate(env = process.env, opts = {}) {
+  const now = Date.now();
+  if (!supported() || env.FXPILOT_EXE || autoUpdateDisabled(env) || now - lastKick < FAILED_CHECK_BACKOFF_MS) return null;
+  lastKick = now;
+  return ensureBinary(env, opts).catch(() => null);
 }
 
 // ---- fxpilot.toml from the project ----
@@ -403,6 +696,7 @@ function status(root, env = process.env) {
   const exists = fs.existsSync(file);
   const missing = exists ? placeholders(fs.readFileSync(file, "utf8")) : [];
   const exe = installedExe(env);
+  if (exists && missing.length === 0) backgroundUpdate(env);
   let next = null;
   if (!supported()) next = "fxpilot runs only on Windows.";
   else if (!exists) next = "Run fxmind_fivem_install (or `fxmind fivem install`) to set fxpilot up.";
@@ -411,7 +705,8 @@ function status(root, env = process.env) {
   else next = "Ready: use env_status, then env_control / game_run.";
   return {
     supported: supported(),
-    version: VERSION,
+    version: installedVersion(env),
+    bundledVersion: VERSION,
     config: exists ? CONFIG_REL : null,
     configured: exists && missing.length === 0,
     placeholders: missing,
@@ -437,7 +732,7 @@ async function setup(root, { force = false, download: fetchBinary = true, env = 
     ...config,
     ok: !downloadError,
     binary: binary ? slash(binary) : null,
-    version: VERSION,
+    version: installedVersion(env),
     error: downloadError || undefined,
   };
 }
@@ -580,6 +875,7 @@ async function call(root, name, args, env = process.env) {
       error: `fxpilot is not configured: ask the user for ${missing.join(", ")} and write them in ${CONFIG_REL}. Never guess paths.`,
     };
   }
+  backgroundUpdate(env);
   const exe = await ensureBinary(env);
   const result = await clientFor(exe, file, env).call(name, args);
   return { ok: !result.isError, mcpContent: result.content || [] };
@@ -607,6 +903,16 @@ module.exports = {
   TOOL_DEFS,
   TOOL_NAMES,
   REPLACED_TOOLS,
+  onToolsChanged,
+  parseSemver,
+  compareSemver,
+  validateManifest,
+  latestManifest,
+  loadToolDefs,
+  installedVersion,
+  backgroundUpdate,
+  autoUpdateDisabled,
+  toolsDir,
   CONFIG_REL,
   FxpilotError,
   McpClient,
@@ -626,7 +932,9 @@ module.exports = {
   call,
 };
 
-// Maintainer helper: print the tool schemas of a fxpilot build, for lib/fxpilot-tools.json.
+// Maintainer helper: print the tool schemas of a local fxpilot build. Not needed for releases:
+// fxpilot publishes fxpilot-manifest.json / fxpilot-tools.json and fxmind picks them up by itself;
+// lib/fxpilot-tools.json is only the offline fallback (refresh it occasionally).
 if (require.main === module && process.argv[2] === "--dump-tools") {
   const [exe, config] = process.argv.slice(3);
   const client = new McpClient(exe, ["--config", config, "mcp"], { cwd: path.dirname(path.resolve(config)) });
