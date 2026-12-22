@@ -33,6 +33,7 @@ const fxmindMysql = require("./fxmind-mysql");
 const storage = require("./fxmind-storage");
 const { resizeImage } = require("./lib/image-tools");
 const { checkForUpdate } = require("./lib/update-check");
+const autoUpdate = require("./lib/auto-update");
 const panelHost = require("./lib/panel-host");
 const { searchSource } = require("./lib/source-search");
 const { readSource } = require("./lib/read-source");
@@ -968,11 +969,13 @@ async function dispatchTool(name, args, ctx = {}) {
       return fact ? { ...graph, fact } : graph;
     }
 
-    case "fxmind_check_update":
-      return checkForUpdate({
+    case "fxmind_check_update": {
+      const result = await checkForUpdate({
         projectRoot: root,
         force: Boolean(args.force),
       });
+      return { ...result, autoUpdate: await autoUpdate.maybeAutoUpdate({ projectRoot: root }) };
+    }
 
     case "fxmind_drift_check":
       return tools.driftCheck(root, args.file || "");
@@ -1388,6 +1391,15 @@ function send(message) {
   process.stdout.write(`${JSON.stringify(message)}\n`);
 }
 
+// The outcome of the last automatic update is told once, on the next tool result.
+let updateNoticeChecked = false;
+function withUpdateNotice(content) {
+  if (updateNoticeChecked) return content;
+  updateNoticeChecked = true;
+  const notice = autoUpdate.takeNotice();
+  return notice ? [...content, { type: "text", text: `[fxmind] ${notice}` }] : content;
+}
+
 /** Runs a tool with host reporting and returns a CallToolResult (never rejects). */
 function runToolCall(toolName, args, ctx = {}) {
   const isPanelTool = String(toolName || "").startsWith("fxmind_panel_");
@@ -1405,9 +1417,9 @@ function runToolCall(toolName, args, ctx = {}) {
       const status = result && result.ok === false ? "error" : "done";
       return reportHostMcp(trackedThreadId, toolName, args, status).then(() => ({
         // Tools may return MCP content blocks (view_screen sends an image).
-        content: Array.isArray(result?.mcpContent)
+        content: withUpdateNotice(Array.isArray(result?.mcpContent)
           ? result.mcpContent
-          : [{ type: "text", text: formatToolResult(toolName, result) }],
+          : [{ type: "text", text: formatToolResult(toolName, result) }]),
         isError: Boolean(result && result.ok === false),
       }));
     })
@@ -1792,6 +1804,10 @@ if (require.main === module) {
   // A newer fxpilot release installed mid-process changes its tools: tell the client to re-list.
   fxpilot.onToolsChanged(() => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
   startServer();
+  // Update in the background once the client is connected; never blocks tools.
+  if (process.env.FXMIND_NO_AUTO_UPDATE !== "1") {
+    setTimeout(() => { autoUpdate.maybeAutoUpdate({ projectRoot: targetRoot() }).catch(() => {}); }, 5000).unref();
+  }
 }
 
 module.exports = {

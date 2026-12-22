@@ -397,14 +397,64 @@ function graphRelations(nodes) {
 // (tracked by git in local mode), not in the gitignored graph/ cache.
 function manualPath(root) { return path.join(resolveMemoryDir(root), "atoms.json"); }
 function legacyManualPath(root) { return path.join(resolveDataRoot(root), "graph", "manual-atoms.json"); }
+function readManualFile(file) {
+  const data = safeReadJson(file);
+  return data && Array.isArray(data.records) ? data : null;
+}
+function isRecord(entry) {
+  return Boolean(entry) && typeof entry.id === "string" && typeof entry.file === "string";
+}
+// Fact records kept the same shape across store versions (the legacy store was
+// written as v3), so an older file is still read instead of silently dropped.
+// The legacy graph/manual-atoms.json is merged in until it has been migrated.
 function loadManual(root) {
-  const data = safeReadJson(manualPath(root)) || safeReadJson(legacyManualPath(root));
-  return data && data.version === VERSION && Array.isArray(data.records) ? data.records : [];
+  const records = (readManualFile(manualPath(root))?.records || []).filter(isRecord);
+  const seen = new Set(records.map((entry) => entry.id));
+  for (const entry of readManualFile(legacyManualPath(root))?.records || []) {
+    if (isRecord(entry) && !seen.has(entry.id)) { records.push(entry); seen.add(entry.id); }
+  }
+  return records;
+}
+// A newer fxmind may have written fields this one would drop: never overwrite it.
+function assertManualWritable(root) {
+  const current = readManualFile(manualPath(root));
+  if (current && Number(current.version) > VERSION) {
+    throw new Error("memory/atoms.json was written by a newer fxmind (v" + current.version + "). Update fxmind before learning.");
+  }
+}
+function manualStamp(root) {
+  try {
+    const stat = fs.statSync(manualPath(root));
+    return { mtimeMs: stat.mtimeMs, size: stat.size };
+  } catch { return null; }
 }
 // One record per line, sorted by id: parallel branches/agents merge cleanly in git.
 function serializeManual(records) {
   const sorted = [...records].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   return '{"version":' + VERSION + ',"records":[\n' + sorted.map((r) => JSON.stringify(r)).join(",\n") + "\n]}\n";
+}
+// Callers hold the "atomic-manual-facts" lock. Every legacy record is in
+// `records` (loadManual merges it), so the legacy file can go once written.
+function writeManual(root, records) {
+  const dest = manualPath(root);
+  fs.mkdirSync(path.dirname(dest), { recursive: true });
+  const tmp = dest + "." + process.pid + ".tmp";
+  try {
+    fs.writeFileSync(tmp, serializeManual(records), "utf8");
+    fs.renameSync(tmp, dest);
+  } finally { try { fs.unlinkSync(tmp); } catch {} }
+  try { fs.unlinkSync(legacyManualPath(root)); } catch {}
+}
+/** Move a legacy graph/manual-atoms.json into the shared memory/atoms.json. */
+function migrateLegacyManual(root) {
+  if (!fs.existsSync(legacyManualPath(root))) return { migrated: false };
+  return withFileLock(root, "atomic-manual-facts", () => {
+    if (!fs.existsSync(legacyManualPath(root))) return { migrated: false };
+    assertManualWritable(root);
+    const records = loadManual(root);
+    writeManual(root, records);
+    return { migrated: true, records: records.length };
+  });
 }
 function addFact(root, input) {
   const topic = String(input?.topic || "").trim().slice(0, 80);
@@ -441,6 +491,7 @@ function addFact(root, input) {
   };
   // Several agents may learn at once; serialize the read-modify-write.
   return withFileLock(root, "atomic-manual-facts", () => {
+    assertManualWritable(root);
     const existing = loadManual(root);
     if (existing.some((entry) => entry.id === id && entry.sourceHash === sourceHash)) {
       return { added: false, id, topic };
@@ -448,14 +499,79 @@ function addFact(root, input) {
     const records = [...existing.filter((entry) => entry.id !== id), record]
       .sort((a, b) => String(a.learnedAt || "").localeCompare(String(b.learnedAt || "")))
       .slice(-2500);
-    const dest = manualPath(root);
-    fs.mkdirSync(path.dirname(dest), { recursive: true });
-    const tmp = dest + "." + process.pid + ".tmp";
-    try {
-      fs.writeFileSync(tmp, serializeManual(records), "utf8");
-      fs.renameSync(tmp, dest);
-    } finally { try { fs.unlinkSync(tmp); } catch {} }
+    writeManual(root, records);
     return { added: true, id, topic, file: relative, line };
+  });
+}
+
+/** Learned topics in memory/atoms.json, for the memory index and _index.md. */
+function listFactTopics(root) {
+  const byTopic = new Map();
+  for (const entry of loadManual(root)) {
+    const topic = String(entry.topic || "").trim();
+    if (!topic) continue;
+    const item = byTopic.get(topic) || { topic, facts: 0, files: [], updated: "" };
+    item.facts++;
+    if (entry.file && !item.files.includes(entry.file)) item.files.push(entry.file);
+    const learned = String(entry.learnedAt || "").slice(0, 10);
+    if (learned > item.updated) item.updated = learned;
+    byTopic.set(topic, item);
+  }
+  return [...byTopic.values()].sort((a, b) => a.topic.localeCompare(b.topic));
+}
+
+const FACTS_START = "<!-- fxmind:learned-facts:start -->";
+const FACTS_END = "<!-- fxmind:learned-facts:end -->";
+function indexCell(value) { return String(value).replace(/[|\r\n]+/g, " ").trim(); }
+function factsSection(topics) {
+  const rows = topics.map((item) => {
+    const files = item.files.slice(0, 3).map((file) => "`" + indexCell(file) + "`").join(", ")
+      + (item.files.length > 3 ? " +" + (item.files.length - 3) : "");
+    return "| " + indexCell(item.topic) + " | " + item.facts + " | " + files + " | " + (item.updated || "—") + " |";
+  });
+  return [
+    FACTS_START,
+    "## Learned facts",
+    "",
+    "Generated from `.fxmind/memory/atoms.json` by `/fxmind learn` — do not edit by hand. Read them with `fxmind_query`, not a topic file.",
+    "",
+    "| Learned topic | Facts | Sources | Updated |",
+    "|---------------|-------|---------|---------|",
+    ...rows,
+    FACTS_END,
+  ].join("\n");
+}
+/**
+ * Keep the generated "Learned facts" block of memory/_index.md in step with
+ * atoms.json, so agents routing through the index see learned topics. Only
+ * the block between the markers is touched; hand-written rows stay as they are.
+ */
+function syncFactIndex(root) {
+  const file = path.join(resolveMemoryDir(root), "_index.md");
+  return withFileLock(root, "memory-index-md", () => {
+    let text = "";
+    try { text = fs.readFileSync(file, "utf8"); } catch {}
+    const topics = listFactTopics(root);
+    const start = text.indexOf(FACTS_START);
+    const end = start < 0 ? -1 : text.indexOf(FACTS_END, start);
+    if (!topics.length && start < 0) return { changed: false, topics: 0 };
+    const eol = text.includes("\r\n") ? "\r\n" : "\n";
+    const section = topics.length ? factsSection(topics).replace(/\n/g, eol) : "";
+    let next;
+    if (start >= 0) {
+      // A dangling start marker (end lost in a merge) only replaces itself.
+      const stop = end >= 0 ? end + FACTS_END.length : start + FACTS_START.length;
+      const before = text.slice(0, start).replace(/\s+$/, "");
+      const after = text.slice(stop).replace(/^\s+/, "");
+      next = [before, section, after].filter(Boolean).join(eol + eol) + eol;
+    } else {
+      const base = text.trim() ? text.replace(/\s+$/, "") : "# Memory index";
+      next = base + eol + eol + section + eol;
+    }
+    if (next === text) return { changed: false, topics: topics.length };
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, next, "utf8");
+    return { changed: true, topics: topics.length };
   });
 }
 
@@ -503,6 +619,10 @@ function learnVerifiedSnapshot(root, session, verifiedFiles, learn = {}) {
 function buildAtomic(root, options = {}) {
   const resolved = path.resolve(root);
   const previous = options.force ? null : readAtomic(resolved);
+  // One-time move of the legacy store; a failure must not block indexing.
+  try { migrateLegacyManual(resolved); } catch { /* still read through loadManual */ }
+  // Stamp before reading, so a write during the build marks the index stale.
+  const manual = manualStamp(resolved);
   const files = {};
   const sources = sourceCandidates(resolved);
   const memdir = resolveMemoryDir(resolved);
@@ -525,7 +645,7 @@ function buildAtomic(root, options = {}) {
   const verified = loadVerified(resolved).filter((item) => files[item.file]?.sourceHash === item.sourceHash);
   // A teammate's edit elsewhere in the file must not discard a learned fact:
   // keep it while its exact evidence still occurs in the current source.
-  const manual = loadManual(resolved).flatMap((item) => {
+  const learned = loadManual(resolved).flatMap((item) => {
     if (files[item.file]?.sourceHash === item.sourceHash) return [item];
     try {
       const source = path.resolve(resolved, item.file);
@@ -538,12 +658,12 @@ function buildAtomic(root, options = {}) {
       return [{ ...item, sourceHash, line: text.slice(0, offset).split(/\r?\n/).length, confidence: "evidence-rechecked" }];
     } catch { return []; }
   });
-  const graph = graphRelations([...all, ...verified, ...manual]);
+  const graph = graphRelations([...all, ...verified, ...learned]);
   const result = {
     version: VERSION, generatedAt: new Date().toISOString(),
     projectRoot: asUnix(resolved), scanned, reused, fileCount: Object.keys(files).length,
     truncated: sources.length >= MAX_SOURCE_FILES,
-    files, nodes: graph.nodes, links: graph.links,
+    manual, files, nodes: graph.nodes, links: graph.links,
   };
   const dest = indexPath(resolved);
   fs.mkdirSync(path.dirname(dest), { recursive: true });
@@ -590,6 +710,12 @@ function scoreNode(node, concepts, fields = fieldsForNode(node)) {
 const RECENT_CHECKS = new Map();
 const FULL_SCAN_CHECKS = new Map();
 function indexHasChanged(root, index) {
+  // Learned facts change through git pulls, branch switches and other agents.
+  const manual = manualStamp(root);
+  const known = index.manual || null;
+  if (Boolean(manual) !== Boolean(known)
+    || (manual && (manual.mtimeMs !== known.mtimeMs || manual.size !== known.size))) return true;
+  if (fs.existsSync(legacyManualPath(root))) return true;
   for (const [key, entry] of Object.entries(index.files || {})) {
     const abs = key.startsWith("memory:")
       ? path.join(resolveMemoryDir(root), key.slice(7))
@@ -794,4 +920,4 @@ function expandFromSeeds(graph, seeds, concepts, options = {}) {
     ...(node.file ? { file: node.file, line: node.line } : {}),
   }));
 }
-module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, learnVerifiedSnapshot, addFact };
+module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, learnVerifiedSnapshot, addFact, loadManual, migrateLegacyManual, listFactTopics, syncFactIndex, manualPath };
