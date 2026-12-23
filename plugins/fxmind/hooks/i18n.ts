@@ -44,6 +44,8 @@ const PT: Record<string, string> = {
   // The everyday panel: three rows and the way to the web panel for the rest.
   Refiner: 'Refinador', 'Keep model': 'Manter modelo', 'More settings ↗': 'Mais configurações ↗',
   'fxmind: settings opened in the browser': 'fxmind: configurações abertas no navegador',
+  'fxmind: your drawing did not get into the chat. The agent can still read it with user_drawing.':
+    'fxmind: o desenho não entrou no chat. O agente ainda pode lê-lo com user_drawing.',
 
   // Settings: header and rows.
   '← Back': '← Voltar', Back: 'Voltar', Next: 'Avançar', Done: 'Concluir', Skip: 'Pular', Save: 'Salvar', Go: 'Ir',
