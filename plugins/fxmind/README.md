@@ -27,10 +27,6 @@ In Claude Code you can also install it from this repository's marketplace:
 2. Run `/fxmind init` to let the agent read the main modules and save verified facts.
 3. Commit `.fxmind/` so the memory travels with your code.
 
-## Drawings from fxpilot
-
-With fxpilot running for the folder your chat is in, you can draw over the game in its window, type a note and press Enter: the chat you used last gets it as your message, with the path of the image, also in the middle of a turn. Reading that one image asks no permission. If no chat takes it, the drawing stays pending for the `user_drawing` tool.
-
 ## What the plugin runs
 
 - **Bundled runtime.** The fxmind runtime ships inside the plugin, in `runtime/`, as readable source. On the first session (`SessionStart` hook) `scripts/runtime.js` copies it into the plugin's data folder (`~/.fxmind/plugin-data`) and runs `npm ci --omit=dev` there (or `npm install --omit=dev` without a lockfile) to fetch its npm dependencies from registry.npmjs.org. The plugin installs nothing globally; it only keeps an existing global fxmind up to date (below).
@@ -46,7 +42,6 @@ With fxpilot running for the folder your chat is in, you can draw over the game 
 - **The mod** (Claude Code only) does the following, and only for the purpose given:
   - **Slash commands it runs:** `/model` (when you accept a model suggestion, or Auto picks a cheaper model with `modelAuto` on, off by default), `/compact` (the Compact button, or a cold chat with `coldPrompt: compact`), `/clear` (after a handoff, and before a refined prompt with `refineClear: on`), the handoff skill you set in `handoffSkill`, and `/reload-plugins` after you press Update or Uninstall.
   - **Prompts it submits:** the refined prompt the refiner wrote from your own answers (setting `refine`), the handoff request and the written handoff, a message it held during a compact or handoff, the approve or cancel request you press in the agents panel, and the request to install fxmind in a repository that has none (when you accept the offer, or at once with `projectSetup: auto`). Each is shown in the chat as your message.
-  - **fxpilot drawings:** in a chat that is on screen (never `claude -p`), it reads `~/.fxpilot/daemons/*.json` and, when one of them is for this folder, asks that daemon each second for a drawing, sending the chat's id, a short title and the time of your last message. A drawing you sent is submitted as your message, and `Read` of that image alone is allowed without a prompt (a deny or a rule of yours still applies).
   - **Messages in a cold chat** (`coldPrompt`, default `compact`, for chats over `coldAt` thousand tokens): typed in the prompt box, `compact` compacts and then sends the message, `block` keeps it in the box until you send it again. From a project thread or Remote Control, where there is no box, both hold the message, compact the chat, then send it; from the SDK, or with attachments, it goes through as it is. `off` sends it as is.
   - **Messages during a compact or handoff:** typed ones go back to the prompt box; remote ones are held and sent afterwards, except those with attachments, which go through as they are.
   - **Session start:** it reads the settings and, in a repository without fxmind, offers the install (`projectSetup`). On Claude Code's `SessionStart` it only reads the session's cache figures (for the countdown) and passes the event on unchanged. It takes no permission decision.
@@ -64,7 +59,6 @@ fxmind keeps its data on your machine and in your repository. Below is every pla
 - **Your files:** memory and task state live in `.fxmind/` in the project, global settings and downloaded tools in `~/.fxmind/`. Outside those, fxmind writes what is listed above, what the installer sets up (see Getting started), and what you ask its tools to change (for example the FiveM setup writes `dev/dev.cfg`).
 - **Claude (Haiku by default):** the effort judge, the refiner, the handoff and the compaction ask a Claude model through your own Claude Code login. No other key is used.
 - **npm registry:** the first run fetches the runtime's dependencies from registry.npmjs.org; an automatic update of an existing global fxmind fetches its dependencies there too.
-- **fxpilot (local):** the drawings feature talks only to the local fxpilot daemon, over `http` on `127.0.0.1`/`localhost`; nothing of it leaves your machine by this route.
 - **GitHub:**
   - the mod's update check (at session start and every few hours) reads `plugins/fxmind/.claude-plugin/plugin.json` from `github.com/proelias7/fxmind` with git, or from `api.github.com` if git fails. Updating runs only after you press the button;
   - the automatic update and the MCP tool `fxmind_check_update` read `package.json` from `raw.githubusercontent.com/proelias7/fxmind` (at MCP start at most once every 24 hours, and when the tool is called), and an automatic update of an existing global fxmind downloads the repository from `github.com` through npm (`FXMIND_NO_AUTO_UPDATE=1` stops the download, `FXMIND_NO_UPDATE_CHECK=1` the check too);

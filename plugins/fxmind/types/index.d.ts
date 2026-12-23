@@ -242,8 +242,6 @@ declare module 'claude-code' {
     fxmind: {
       /** The demand the prompt refiner is working on, or null. */
       refine: Refine | null
-      /** fxpilot drawings: the person's last prompt here (ms epoch), and the images delivered, which Read opens unasked. */
-      fxpilot: { activeAt: number; paths: readonly string[] }
       /** Auto on effort: every prompt is judged and its effort applied. */
       isAuto: boolean
       /** The last change Auto made to the effort, shown for a moment as "Low → High". */

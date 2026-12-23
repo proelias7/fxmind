@@ -10,7 +10,6 @@ import { MODEL_CUSTOM, MODEL_DEFAULT, orchestrationModelChoice, orchestrationMod
 import { ART_COLUMNS, ART_FRAME_MS, ART_MIN_WIDTH, ART_ROWS, type ArtKind, artFrame, MOVING } from './art'
 import { MARK_SVG, textureSvg } from './brand-mark'
 import { projectRoot } from './project-root'
-import { fxpilotDraw, fxpilotPrompt, fxpilotStart, fxpilotTitle } from './fxpilot'
 import { applyRefineOptions, readRefineConfig, refineBand, refineInjected, refineMode, refineStart, refineSubmit, setRefineMode, stripReminders } from './refine'
 import type { RefineFrame } from './refine'
 import { accent, setLight, setTheme, themedEls, type ThemeName, THEMES, tintHex } from './theme'
@@ -4455,8 +4454,6 @@ export const register: Register = (on, options) => {
     // The footer line this mod once wrote (memories, task gates) lives in the side panel now: clear any left behind.
     try { void Promise.resolve($.ui.status(undefined)).catch(() => undefined) } catch { /* no footer to clear */ }
     void refineStart($).catch(() => undefined)
-    // Drawings from fxpilot's window (./fxpilot).
-    void fxpilotStart($).catch(() => undefined)
     startOrchestrationSession($)
     // A repository without fxmind's memory: offered the install in the band (or installed, per the setting).
     void checkProjectSetup($).catch(() => undefined)
@@ -4509,7 +4506,6 @@ export const register: Register = (on, options) => {
   on('classic.SessionStart', async ($, e, next) => {
     const result = await next(e)
     const r = e as { source?: string; seconds_since_last_response?: number; prompt_cache_likely_expired?: boolean; context_tokens?: number }
-    fxpilotTitle((e as { session_title?: string }).session_title)
     classicStart = { at: Date.now(), said: `${r.source ?? '?'}, ${r.seconds_since_last_response ?? '?'}s since reply, expired ${r.prompt_cache_likely_expired ?? '?'}` }
     if ((r.source === 'resume' || r.source === 'fork') && typeof r.context_tokens === 'number') resumedTokens = r.context_tokens
     if ((r.source === 'resume' || r.source === 'fork') && typeof r.seconds_since_last_response === 'number' && cacheExpires === 0) {
@@ -4704,8 +4700,6 @@ Saved to ${out}.md and .json` }
   })
 
   on('prompt.submit', async ($, e, next) => {
-    // The person's last prompt here: fxpilot hands a drawing to the conversation used last.
-    await fxpilotPrompt($, e)
     // The prompt refiner goes first (./refine): a demand to build is held back, clarified and rewritten.
     const held = await refineSubmit($, e)
     if (held) return held
@@ -5166,7 +5160,6 @@ Saved to ${out}.md and .json` }
   // Draws the bands and the settings panel. Counted and guarded so /fxmind-effort debug can say whether the app asks
   // for it at all and whether drawing failed: an error here otherwise only leaves the slot empty.
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    fxpilotDraw($)
     if (typeof e.props.bodyColumns === 'number') bandPx = fitPx(Number.MAX_SAFE_INTEGER, e.props.bodyColumns)
     // The prompt refiner's band takes the slot while it works on a demand (./refine), in the bar's own frame.
     const refining = await refineBand($, e, band => refineFrame($, e, band))
