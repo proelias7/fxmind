@@ -1,11 +1,13 @@
+# Produção = main, de onde os usuários atualizam; em PR não roda, teste localmente
+# com `node scripts/ci/windows-update-check.js` no Windows.
 name: windows-update
 on:
-  pull_request:
+  push:
+    branches: [main]
     paths:
       - scripts/self-update.js
       - scripts/lib/auto-update.js
       - scripts/ci/windows-update-check.js
-      - .github/workflows/windows-update.yml
   workflow_dispatch:
 permissions:
   contents: read
