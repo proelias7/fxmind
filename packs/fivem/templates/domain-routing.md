@@ -27,4 +27,4 @@ Framework (`fxmanifest.lua` deps, `resources/[System]/`), core config (items, gr
 
 ## Runtime verification (FiveM)
 
-Resource touched → with fxpilot: `env_status`, `server_command` `ensure <resource>` + `logs` (no script errors), then the Done flow in one `game_run` (snapshot the DB first when it writes data). Without fxpilot: `fxmind_fivem_status`; when available → ensure/restart + `fxmind_fivem_console_tail`, then the Done flows in-game. Neither → UNVERIFIABLE; ask the user to run ensure.
+Resource touched → with fxpilot, in Headless (`env: "sim"`) unless the check needs the real game: `game_connect`, `server_command` `ensure <resource>` + `logs` (no script errors), then the Done flow in one `game_run` (snapshot the DB first when it writes data). Without fxpilot: `fxmind_fivem_status`; when available → ensure/restart + `fxmind_fivem_console_tail`, then the Done flows in-game. Neither → UNVERIFIABLE; ask the user to run ensure.
