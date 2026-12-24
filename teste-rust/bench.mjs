@@ -316,9 +316,9 @@ function readYdr(bytes, emit) {
 //#endregion
 //#region geo/collision.ts
 /** Lado das células da grade, em metros. */
-const CELL = 2;
+const CELL$1 = 2;
 /** Uma face menos inclinada que isto (componente z da normal) é chão; as outras são parede ou teto. */
-const WALKABLE = .6;
+const WALKABLE$1 = .6;
 /** `triangles`: 9 números por triângulo. */
 function extentOf(triangles) {
 	const min = [
@@ -387,9 +387,9 @@ var Piece = class {
 		this.#grid.along(from, d, visit);
 	}
 };
-const cellOf = (value, min, count) => Math.max(0, Math.min(count - 1, Math.floor((value - min) / CELL)));
+const cellOf = (value, min, count) => Math.max(0, Math.min(count - 1, Math.floor((value - min) / CELL$1)));
 function cellsOf(triangles, min, max) {
-	const [columns, rows] = [Math.floor((max[0] - min[0]) / CELL) + 1, Math.floor((max[1] - min[1]) / CELL) + 1];
+	const [columns, rows] = [Math.floor((max[0] - min[0]) / CELL$1) + 1, Math.floor((max[1] - min[1]) / CELL$1) + 1];
 	const eachCell = (visit) => {
 		const t = triangles;
 		for (let i = 0; i < t.length; i += 9) {
@@ -459,7 +459,7 @@ var Grid = class {
 		const step = first <= last ? 1 : -1;
 		let until = 1;
 		for (let column = first; column !== last + step; column += step) {
-			const [enter, leave] = clip(from[0], d[0], x + column * CELL, x + (column + 1) * CELL);
+			const [enter, leave] = clip(from[0], d[0], x + column * CELL$1, x + (column + 1) * CELL$1);
 			if (enter > leave) continue;
 			if (enter > until) return;
 			const [a, b] = [from[1] + d[1] * enter, from[1] + d[1] * leave];
@@ -767,13 +767,13 @@ const DIFFUSE = joaat("DiffuseSampler");
 //#region geo/map.ts
 /** Raio e alturas (acima do chão) das esferas que fazem o corpo do ped. */
 const BODY_RADIUS = .3;
-const BODY = [
+const BODY$1 = [
 	.65,
 	1.1,
 	1.55
 ];
 /** O que o ped sobe sem pular, e quanto pode descer num passo sem cair. */
-const STEP = .55;
+const STEP$1 = .55;
 const PIECE = 17;
 /** A CDS de um ped fica a 1 m do chão e a de um script costuma ser a do próprio chão: as duas valem, com folga. */
 const ABOVE = 1.3;
@@ -1002,8 +1002,8 @@ function present(source) {
 /** A colisão de um pedaço, pronta para GameMap.approach. */
 const readCells = (source) => cellsOf(present(source), source.min, source.max);
 /** Lado dos quadrados em que as peças são procuradas, em metros, e quantos cabem numa coluna do mundo. */
-const [BLOCK, SPREAD] = [64, 65536];
-const blockOf = (value) => Math.floor(value / BLOCK);
+const [BLOCK$1, SPREAD] = [64, 65536];
+const blockOf = (value) => Math.floor(value / BLOCK$1);
 /** O mapa que as resources trazem na pasta stream: colisão, chão e linha de visão. O mapa base do GTA não faz parte. */
 var GameMap = class {
 	#pieces = [];
@@ -1249,8 +1249,8 @@ var GameMap = class {
 				t[i + 5],
 				t[i + 8]
 			];
-			if (Math.max(z0, z1, z2) < feet + BODY[0] - radius || Math.min(z0, z1, z2) > feet + BODY[2] + radius) return;
-			touching = BODY.some((height) => {
+			if (Math.max(z0, z1, z2) < feet + BODY$1[0] - radius || Math.min(z0, z1, z2) > feet + BODY$1[2] + radius) return;
+			touching = BODY$1.some((height) => {
 				const [px, py, pz] = closestPoint(t, i, [
 					x,
 					y,
@@ -1324,7 +1324,7 @@ var GameMap = class {
 			reason: "wall",
 			...height
 		};
-		if (this.#enclosed(x, y, ground + BODY[1])) return {
+		if (this.#enclosed(x, y, ground + BODY$1[1])) return {
 			status: "blocked",
 			reason: "solid",
 			...height
@@ -1390,7 +1390,7 @@ var GameMap = class {
 				y,
 				floor
 			], x + dx, y + dy);
-			const supported = this.ground(at[0], at[1], at[2] + STEP);
+			const supported = this.ground(at[0], at[1], at[2] + STEP$1);
 			if (!falling && supported !== void 0 && supported > at[2] - .55 && Math.hypot(at[0] - x, at[1] - y) > .8) ways++;
 		}
 		return ways >= 2;
@@ -1405,8 +1405,8 @@ var GameMap = class {
 					t[i + 5],
 					t[i + 8]
 				];
-				if (Math.max(z0, z1, z2) < feet + BODY[0] - BODY_RADIUS) return;
-				if (Math.min(z0, z1, z2) > feet + BODY[2] + BODY_RADIUS) return;
+				if (Math.max(z0, z1, z2) < feet + BODY$1[0] - BODY_RADIUS) return;
+				if (Math.min(z0, z1, z2) > feet + BODY$1[2] + BODY_RADIUS) return;
 				const [x0, x1, x2] = [
 					t[i],
 					t[i + 3],
@@ -1419,7 +1419,7 @@ var GameMap = class {
 					t[i + 7]
 				];
 				if (Math.min(y0, y1, y2) > y + BODY_RADIUS || Math.max(y0, y1, y2) < y - BODY_RADIUS) return;
-				for (const height of BODY) {
+				for (const height of BODY$1) {
 					const center = [
 						x,
 						y,
@@ -1453,7 +1453,7 @@ var GameMap = class {
 		let falling = false;
 		for (let i = 0; i < steps; i++) {
 			const [nx, ny] = this.pushOut(cx + sx, cy + sy, cz);
-			if (BODY.some((height) => this.ray([
+			if (BODY$1.some((height) => this.ray([
 				cx,
 				cy,
 				cz + height
@@ -1462,7 +1462,7 @@ var GameMap = class {
 				ny,
 				cz + height
 			]) !== void 0)) break;
-			const ground = this.ground(nx, ny, cz + STEP);
+			const ground = this.ground(nx, ny, cz + STEP$1);
 			[cx, cy] = [nx, ny];
 			if (ground === void 0) continue;
 			if (ground < cz - .55) {
@@ -1499,7 +1499,7 @@ var GameMap = class {
 				z
 			]);
 			if (stands.has(id)) return stands.get(id);
-			const ground = this.ground(x, y, z + STEP);
+			const ground = this.ground(x, y, z + STEP$1);
 			let at;
 			if (ground !== void 0) {
 				const [px, py] = this.pushOut(x, y, ground);
@@ -1512,7 +1512,7 @@ var GameMap = class {
 			stands.set(id, at);
 			return at;
 		};
-		const clear = (a, b) => BODY.every((height) => this.ray([
+		const clear = (a, b) => BODY$1.every((height) => this.ray([
 			a[0],
 			a[1],
 			Math.max(a[2], b[2]) + height
@@ -1636,6 +1636,291 @@ var Heap = class {
 		}
 		items[i] = last;
 		return top;
+	}
+};
+
+//#endregion
+//#region enxuto.ts
+const CELL = 2;
+const WALKABLE = .6;
+const R = .3;
+const BLOCK = 64;
+const STEP = .55;
+const BODY = [
+	.65,
+	1.1,
+	1.55
+];
+const cell = (v, min, n) => {
+	const c = Math.floor((v - min) / CELL);
+	return c < 0 ? 0 : c >= n ? n - 1 : c;
+};
+const cp = /* @__PURE__ */ new Float64Array(3);
+function closest(t, i, px, py, pz) {
+	const ax = t[i], ay = t[i + 1], az = t[i + 2];
+	const bx = t[i + 3] - ax, by = t[i + 4] - ay, bz = t[i + 5] - az, cx = t[i + 6] - ax, cy = t[i + 7] - ay, cz = t[i + 8] - az;
+	let v = 0, w = 0;
+	const apx = px - ax, apy = py - ay, apz = pz - az;
+	const d1 = bx * apx + by * apy + bz * apz, d2 = cx * apx + cy * apy + cz * apz;
+	done: if (!(d1 <= 0 && d2 <= 0)) {
+		const bpx = apx - bx, bpy = apy - by, bpz = apz - bz;
+		const d3 = bx * bpx + by * bpy + bz * bpz, d4 = cx * bpx + cy * bpy + cz * bpz;
+		if (d3 >= 0 && d4 <= d3) {
+			v = 1;
+			break done;
+		}
+		const vc = d1 * d4 - d3 * d2;
+		if (vc <= 0 && d1 >= 0 && d3 <= 0) {
+			v = d1 / (d1 - d3);
+			break done;
+		}
+		const cpx = apx - cx, cpy = apy - cy, cpz = apz - cz;
+		const d5 = bx * cpx + by * cpy + bz * cpz, d6 = cx * cpx + cy * cpy + cz * cpz;
+		if (d6 >= 0 && d5 <= d6) {
+			w = 1;
+			break done;
+		}
+		const vb = d5 * d2 - d1 * d6;
+		if (vb <= 0 && d2 >= 0 && d6 <= 0) {
+			w = d2 / (d2 - d6);
+			break done;
+		}
+		const va = d3 * d6 - d5 * d4;
+		if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) {
+			w = (d4 - d3) / (d4 - d3 + (d5 - d6));
+			v = 1 - w;
+			break done;
+		}
+		const sum = va + vb + vc;
+		if (sum !== 0) {
+			v = vb / sum;
+			w = vc / sum;
+		}
+	}
+	cp[0] = ax + bx * v + cx * w;
+	cp[1] = ay + by * v + cy * w;
+	cp[2] = az + bz * v + cz * w;
+}
+var Lean = class {
+	pieces = [];
+	blocks = /* @__PURE__ */ new Map();
+	last = /* @__PURE__ */ new Float64Array(5);
+	add({ triangles: t, columns, rows, starts, items }, min, max) {
+		const p = {
+			x0: min[0],
+			y0: min[1],
+			z0: min[2],
+			x1: max[0],
+			y1: max[1],
+			z1: max[2],
+			t,
+			columns,
+			rows,
+			starts,
+			items,
+			seen: new Uint32Array(t.length / 9),
+			visit: 0
+		};
+		this.pieces.push(p);
+		for (let x = Math.floor(p.x0 / BLOCK); x <= Math.floor(p.x1 / BLOCK); x++) for (let y = Math.floor(p.y0 / BLOCK); y <= Math.floor(p.y1 / BLOCK); y++) {
+			const l = this.blocks.get(x * 65536 + y);
+			if (l) l.push(p);
+			else this.blocks.set(x * 65536 + y, [p]);
+		}
+	}
+	#found = [];
+	#over(a, b, c, d) {
+		const x0 = Math.floor(a / BLOCK), x1 = Math.floor(c / BLOCK), y0 = Math.floor(b / BLOCK), y1 = Math.floor(d / BLOCK);
+		const found = this.#found;
+		let n = 0;
+		for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+			const list = this.blocks.get(x * 65536 + y);
+			if (list === void 0) continue;
+			each: for (let k = 0; k < list.length; k++) {
+				const p = list[k];
+				if (a > p.x1 || c < p.x0 || b > p.y1 || d < p.y0) continue;
+				for (let j = 0; j < n; j++) if (found[j] === p) continue each;
+				found[n++] = p;
+			}
+		}
+		return n;
+	}
+	ground(x, y, z) {
+		let best = -Infinity;
+		const n = this.#over(x, y, x, y);
+		for (let k = 0; k < n; k++) {
+			const { t, columns, starts, items, x0: px, y0: py, rows } = this.#found[k];
+			const c = cell(y, py, rows) * columns + cell(x, px, columns);
+			for (let q = starts[c], end = starts[c + 1]; q < end; q++) {
+				const i = items[q];
+				const x0 = t[i], x1 = t[i + 3], x2 = t[i + 6];
+				if (x < x0 && x < x1 && x < x2 || x > x0 && x > x1 && x > x2) continue;
+				const y0 = t[i + 1], y1 = t[i + 4], y2 = t[i + 7];
+				if (y < y0 && y < y1 && y < y2 || y > y0 && y > y1 && y > y2) continue;
+				const d = (y1 - y2) * (x0 - x2) + (x2 - x1) * (y0 - y2);
+				if (Math.abs(d) < 1e-9) continue;
+				const a = ((y1 - y2) * (x - x2) + (x2 - x1) * (y - y2)) / d, b = ((y2 - y0) * (x - x2) + (x0 - x2) * (y - y2)) / d, e = 1 - a - b;
+				if (a < -1e-5 || b < -1e-5 || e < -1e-5) continue;
+				const z0 = t[i + 2], z1 = t[i + 5], z2 = t[i + 8];
+				const h = a * z0 + b * z1 + e * z2;
+				if (h > z || h <= best) continue;
+				const ax = x1 - x0, ay = y1 - y0, az = z1 - z0, bx = x2 - x0, by = y2 - y0, bz = z2 - z0;
+				const nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+				const l = Math.sqrt(nx * nx + ny * ny + nz * nz);
+				if (l !== 0 && Math.abs(nz) / l >= WALKABLE) best = h;
+			}
+		}
+		return best === -Infinity ? NaN : best;
+	}
+	/** 0 nada, 1 de frente, 2 por trás; a fração e a normal ficam em `last`. */
+	ray(ox, oy, oz, tx, ty, tz) {
+		const dx = tx - ox, dy = ty - oy, dz = tz - oz;
+		const low = oz < tz ? oz : tz, high = oz < tz ? tz : oz;
+		let best = 1, hp, hi = 0;
+		const n = this.#over(Math.min(ox, tx), Math.min(oy, ty), Math.max(ox, tx), Math.max(oy, ty));
+		for (let k = 0; k < n; k++) {
+			const p = this.#found[k];
+			let enter = 0, leave = 1;
+			if (dx === 0) {
+				if (ox < p.x0 - .01 || ox > p.x1 + .01) continue;
+			} else {
+				const a = (p.x0 - .01 - ox) / dx, b = (p.x1 + .01 - ox) / dx;
+				enter = Math.max(enter, Math.min(a, b));
+				leave = Math.min(leave, Math.max(a, b));
+			}
+			if (dy === 0) {
+				if (oy < p.y0 - .01 || oy > p.y1 + .01) continue;
+			} else {
+				const a = (p.y0 - .01 - oy) / dy, b = (p.y1 + .01 - oy) / dy;
+				enter = Math.max(enter, Math.min(a, b));
+				leave = Math.min(leave, Math.max(a, b));
+			}
+			if (dz === 0) {
+				if (oz < p.z0 - .01 || oz > p.z1 + .01) continue;
+			} else {
+				const a = (p.z0 - .01 - oz) / dz, b = (p.z1 + .01 - oz) / dz;
+				enter = Math.max(enter, Math.min(a, b));
+				leave = Math.min(leave, Math.max(a, b));
+			}
+			if (enter > leave || enter > best) continue;
+			const { t, columns, rows, starts, items, seen, x0: px, y0: py } = p;
+			const mark = ++p.visit;
+			const first = cell(ox, px, columns), last = cell(ox + dx, px, columns), step = first <= last ? 1 : -1;
+			for (let col = first; col !== last + step; col += step) {
+				let e = 0, l = 1;
+				const lo = px + col * CELL, hi2 = lo + CELL;
+				if (dx === 0) {
+					if (ox < lo || ox > hi2) continue;
+				} else {
+					const a = (lo - ox) / dx, b = (hi2 - ox) / dx;
+					e = Math.max(0, Math.min(a, b));
+					l = Math.min(1, Math.max(a, b));
+				}
+				if (e > l) continue;
+				if (e > best) break;
+				const a = oy + dy * e, b = oy + dy * l;
+				const r1 = cell(Math.max(a, b) + .01, py, rows);
+				for (let r = cell(Math.min(a, b) - .01, py, rows); r <= r1; r++) {
+					const c = r * columns + col;
+					for (let q = starts[c], end = starts[c + 1]; q < end; q++) {
+						const i = items[q], id = i / 9;
+						if (seen[id] === mark) continue;
+						seen[id] = mark;
+						const az = t[i + 2], bz = t[i + 5], cz = t[i + 8];
+						if (az < low && bz < low && cz < low || az > high && bz > high && cz > high) continue;
+						const ax = t[i], ay = t[i + 1];
+						const e1x = t[i + 3] - ax, e1y = t[i + 4] - ay, e1z = bz - az, e2x = t[i + 6] - ax, e2y = t[i + 7] - ay, e2z = cz - az;
+						const hx = dy * e2z - dz * e2y, hy = dz * e2x - dx * e2z, hz = dx * e2y - dy * e2x;
+						const det = e1x * hx + e1y * hy + e1z * hz;
+						if (Math.abs(det) < 1e-10) continue;
+						const sx = ox - ax, sy = oy - ay, sz = oz - az;
+						const u = (sx * hx + sy * hy + sz * hz) / det;
+						if (u < 0 || u > 1) continue;
+						const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x;
+						const v = (dx * qx + dy * qy + dz * qz) / det;
+						if (v < 0 || u + v > 1) continue;
+						const s = (e2x * qx + e2y * qy + e2z * qz) / det;
+						if (s >= 0 && s <= best) {
+							best = s;
+							hp = p;
+							hi = i;
+						}
+					}
+				}
+			}
+		}
+		if (hp === void 0) return 0;
+		const t = hp.t, i = hi;
+		const ax = t[i + 3] - t[i], ay = t[i + 4] - t[i + 1], az = t[i + 5] - t[i + 2], bx = t[i + 6] - t[i], by = t[i + 7] - t[i + 1], bz = t[i + 8] - t[i + 2];
+		let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+		const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+		const back = nx * dx + ny * dy + nz * dz > 0, k = back ? -l : l;
+		const o = this.last;
+		o[0] = best;
+		o[1] = nx / k;
+		o[2] = ny / k;
+		o[3] = nz / k;
+		return back ? 2 : 1;
+	}
+	walk(ox, oy, oz, x, y, out) {
+		const total = Math.hypot(x - ox, y - oy), steps = Math.max(1, Math.ceil(total / (R * .8))), sx = (x - ox) / steps, sy = (y - oy) / steps;
+		let falling = false;
+		for (let s = 0; s < steps; s++) {
+			this.#push(ox + sx, oy + sy, oz);
+			const nx = this.#px, ny = this.#py;
+			if (this.ray(ox, oy, oz + BODY[0], nx, ny, oz + BODY[0]) || this.ray(ox, oy, oz + BODY[1], nx, ny, oz + BODY[1]) || this.ray(ox, oy, oz + BODY[2], nx, ny, oz + BODY[2])) break;
+			const g = this.ground(nx, ny, oz + STEP);
+			ox = nx;
+			oy = ny;
+			if (g !== g) continue;
+			if (g < oz - STEP) {
+				falling = true;
+				break;
+			}
+			oz = g;
+		}
+		out[0] = ox;
+		out[1] = oy;
+		out[2] = oz;
+		return falling;
+	}
+	#px = 0;
+	#py = 0;
+	#push(x, y, feet) {
+		const bottom = feet + BODY[0] - R, top = feet + BODY[2] + R;
+		for (let round = 0; round < 3; round++) {
+			let moved = false;
+			const ax = x - R, bx = x + R, ay = y - R, by = y + R;
+			const n = this.#over(ax, ay, bx, by);
+			for (let k = 0; k < n; k++) {
+				const p = this.#found[k], { t, columns, rows, starts, items, seen } = p, mark = ++p.visit;
+				const c0 = cell(ax, p.x0, columns), c1 = cell(bx, p.x0, columns), r1 = cell(by, p.y0, rows);
+				for (let r = cell(ay, p.y0, rows); r <= r1; r++) for (let c = c0; c <= c1; c++) for (let q = starts[r * columns + c], end = starts[r * columns + c + 1]; q < end; q++) {
+					const i = items[q], id = i / 9;
+					if (seen[id] === mark) continue;
+					seen[id] = mark;
+					const z0 = t[i + 2], z1 = t[i + 5], z2 = t[i + 8];
+					if (z0 < bottom && z1 < bottom && z2 < bottom || z0 > top && z1 > top && z2 > top) continue;
+					const x0 = t[i], x1 = t[i + 3], x2 = t[i + 6];
+					if (x0 > x + R && x1 > x + R && x2 > x + R || x0 < x - R && x1 < x - R && x2 < x - R) continue;
+					const y0 = t[i + 1], y1 = t[i + 4], y2 = t[i + 7];
+					if (y0 > y + R && y1 > y + R && y2 > y + R || y0 < y - R && y1 < y - R && y2 < y - R) continue;
+					for (let h = 0; h < 3; h++) {
+						const z = feet + BODY[h];
+						closest(t, i, x, y, z);
+						const dx = x - cp[0], dy = y - cp[1], dz = z - cp[2], flat = Math.sqrt(dx * dx + dy * dy), reach = R * R - dz * dz;
+						if (reach <= 0 || flat < 1e-6 || flat * flat >= reach - 1e-6) continue;
+						const push = (Math.sqrt(reach) - flat) / flat;
+						x += dx * push;
+						y += dy * push;
+						moved = true;
+					}
+				}
+			}
+			if (!moved) break;
+		}
+		this.#px = x;
+		this.#py = y;
 	}
 };
 
@@ -2877,11 +3162,13 @@ const map = new GameMap();
 map.fill(index);
 const near = index.sources.filter((s) => s.min[0] < cx + 200 && s.max[0] > cx - 200 && s.min[1] < cy + 200 && s.max[1] > cy - 200);
 let triangles = 0;
+const lean = new Lean();
 for (const s of near) {
-	const t = readCells(s).triangles;
+	const cells = readCells(s), t = cells.triangles;
 	if (t.length === 0) continue;
 	triangles += t.length / 9;
 	native.add(t);
+	lean.add(cells, s.min, s.max);
 	const p = w.alloc(t.length);
 	new Float32Array(w.memory.buffer, p, t.length).set(t);
 	w.add(p, t.length);
@@ -2960,8 +3247,21 @@ for (const r of walks) {
 	o = mem();
 	if (Math.hypot(a.at[0] - out[0], a.at[1] - out[1], a.at[2] - out[2]) > 1e-6 || out[0] !== o[0]) bad++;
 }
+let badLean = 0;
+for (const [x, y, z] of spots) if (native.ground(x, y, z + 1) !== lean.ground(x, y, z + 1)) badLean++;
+for (const r of rays) if (native.ray(...r, out) !== lean.ray(...r) || lean.last[0] !== out[0] && native.ray(...r, out) !== 0) badLean++;
+for (const r of walks) {
+	native.walk(...r, out);
+	const m = /* @__PURE__ */ new Float64Array(3);
+	lean.walk(...r, m);
+	if (Math.hypot(m[0] - out[0], m[1] - out[1], m[2] - out[2]) > 1e-9) badLean++;
+}
+console.log(`js enxuto diferente: ${badLean}`);
 console.log(`respostas diferentes: ${bad} de ${spots.length * 3}`);
 put("ground", {
+	"js enxuto": best(spots.length, () => {
+		for (const [x, y, z] of spots) sink += lean.ground(x, y, z + 1);
+	}),
 	js: best(spots.length, () => {
 		for (const [x, y, z] of spots) sink += map.ground(x, y, z + 1) ?? 0;
 	}),
@@ -2974,6 +3274,9 @@ put("ground", {
 });
 const rr = rays.map((r) => [r.slice(0, 3), r.slice(3)]);
 put("raio 5-50 m", {
+	"js enxuto": best(rays.length, () => {
+		for (const r of rays) sink += lean.ray(r[0], r[1], r[2], r[3], r[4], r[5]);
+	}),
 	js: best(rays.length, () => {
 		for (const [a, b] of rr) sink += map.ray(a, b)?.distance ?? 0;
 	}),
@@ -2986,6 +3289,9 @@ put("raio 5-50 m", {
 });
 const ww = walks.map((r) => r.slice(0, 3));
 put("passo do player", {
+	"js enxuto": best(walks.length, () => {
+		for (const r of walks) lean.walk(r[0], r[1], r[2], r[3], r[4], out);
+	}),
 	js: best(walks.length, () => {
 		walks.forEach((r, i) => sink += map.walk(ww[i], r[3], r[4]).at[2]);
 	}),
