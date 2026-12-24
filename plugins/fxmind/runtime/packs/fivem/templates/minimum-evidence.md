@@ -27,8 +27,8 @@ Explicit user statement > `.fxmind/memory/*` + `reference.md` > pack skill docs 
 
 ## Verify by observation
 
-- Resource touched → fxpilot (`.fxmind/policy/fxpilot-testing.md`): `server_command` `ensure <resource>` + `logs` with no new errors, then the Done flow with `game_run`. Without fxpilot: `fxmind_fivem_status`; when `available: true` → `fxmind_fivem_cmd` (`ensure`/`restart`) + `fxmind_fivem_console_tail`. When neither runs → UNVERIFIABLE; ask user to run ensure manually.
-- NUI change → `nui_snapshot` / `nui_screenshot` in game when fxpilot runs; otherwise confirm UI path/build artifact exists or page renders when runnable.
+- Resource touched → fxpilot (`.fxmind/policy/fxpilot-testing.md`), Headless (`env: "sim"`) unless the check needs the real game: `server_command` `ensure <resource>` + `logs` with no new errors, then the Done flow with `game_run`. Without fxpilot: `fxmind_fivem_status`; when `available: true` → `fxmind_fivem_cmd` (`ensure`/`restart`) + `fxmind_fivem_console_tail`. When neither runs → UNVERIFIABLE; ask user to run ensure manually.
+- NUI change → `nui_snapshot` / `nui_screenshot` in Headless or in game when fxpilot runs; otherwise confirm UI path/build artifact exists or page renders when runnable.
 - Cannot verify → UNVERIFIABLE, never "should work".
 
 ## Fraud table (Judge hunts these)

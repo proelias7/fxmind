@@ -2,7 +2,18 @@
 
 fxpilot is the FiveM pack's runtime: it starts and stops the database, FXServer and the FiveM client, gathers their logs, and drives the game and the NUIs through game natives and the NUI DevTools, without taking the user's keyboard, mouse or window focus. Its tools are served by the fxmind MCP (Windows). Setup: `fxmind_fivem_install` once; `fxmind_fivem_status` → `fxpilot.next` says what is missing.
 
+## Mode: Headless first
+
+Pick the mode from what the check needs, and pass `env` in every call (older fxpilot versions default to the game):
+
+- **Headless** (`env: "sim"`, preferred): a simulated server runs the project's resources with a player inside, in seconds, without FiveM, FXServer or MariaDB. Its database is an in-memory copy of the real one. Use it for logic, events, commands, NUI and database: `game_connect`, then steps 4, 6 and 7 below. Do not start the real server or FiveM for this.
+- **Game** (`env: "game"`): the real database, server and FiveM. Use it only when the check depends on physics, vehicles, animations, 3D visuals or the GTA base map, when Headless cannot reproduce the case, or when the user asks for the game or is already in it (`env_status`: client running).
+
+Say in the evidence which mode ran and what only the game would confirm. Tools without an `env` parameter for the simulator (fxpilot 0.1.11 or older) → Game.
+
 ## Order
+
+Steps 2, 3 and 5 are for Game; Headless needs only `game_connect` with `env: "sim"`.
 
 1. `env_status`: what is running and whether fxpilot started it (`owned`; full server log only when it did).
 2. Bring up only what is missing: `env_control` (`target: db | server | client | all`, `action: start`). Never restart a server the user started unless the task needs it.
