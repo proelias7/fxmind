@@ -218,6 +218,10 @@ async function main() {
     process.exit(require("./lib/health").runHealthCli(argv.slice(1)));
   }
 
+  if (argv[0] === "dream") {
+    process.exit(await require("./dream").runDreamCli(argv.slice(1)));
+  }
+
   if (argv[0] === "playbooks" || argv[0] === "playbook") {
     process.exit(runPlaybooksCli(argv.slice(1)));
   }

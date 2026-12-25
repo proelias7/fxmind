@@ -49,7 +49,7 @@ describe("panel-context", () => {
   it("queryGraph rebuild:false does not create graph file when missing", () => {
     const result = tools.queryGraph(tmpDir, "radio safezone", { rebuild: false });
     assert.equal(result.ok, false);
-    assert.match(result.error, /Missing knowledge-graph/);
+    assert.equal(fs.existsSync(path.join(tmpDir, ".fxmind", "graph", "knowledge-graph.json")), false);
   });
 
   it("writeContextTemp writes temp file with panel mode", () => {

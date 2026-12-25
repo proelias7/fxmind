@@ -142,6 +142,7 @@ Usage:
   fxmind corrections add --title "…" --category style --bad "…" --good "…" [--rule "…"] [--commit sha]
   fxmind corrections export [--status open] [--format md|json]
   fxmind corrections promote <id>
+  fxmind corrections rule <id>       Make it a rule of the installed skill (approves a repeated correction)
   fxmind corrections show <id>
 
 Categories: ${tools.CORRECTION_CATEGORIES.join(", ")}
@@ -197,6 +198,16 @@ Categories: ${tools.CORRECTION_CATEGORIES.join(", ")}
       }
       const result = tools.promoteCorrection(options.target, options.id);
       console.log(`promoted → ${result.id} (${result.promoted_at})`);
+      return 0;
+    }
+
+    if (sub === "rule") {
+      if (!options.id) {
+        console.error("Error: rule requires <id>");
+        return 1;
+      }
+      const result = tools.makeRule(options.target, options.id);
+      console.log(`rule → ${result.id}${result.skillFiles.length ? ` in ${result.skillFiles.join(", ")}` : ""}`);
       return 0;
     }
 

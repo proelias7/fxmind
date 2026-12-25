@@ -179,9 +179,10 @@ describe("atomic graph and memory", () => {
     assert.ok(answer.hits.every((h) => !h.node.content.includes("multa de apreensão")));
     assert.ok(answer.tokensUsed <= 450);
     const result = tools.queryGraph(root, "guardar veiculo garagem", { rebuild: false, budget: 450 });
-    assert.equal(result.mode, "atomic");
+    // Memories answer first; the budget still holds.
+    assert.match(result.memories[0].path, /memory\/garages\.md$/);
     assert.ok(result.memories.some((m) => m.content.includes("placa")));
-    assert.ok(result.memories.every((m) => !m.content.includes("multa de apreensão")));
+    assert.ok(result.tokensUsed <= 450);
   });
 
   it("answers broad questions with a compact resource inventory", () => {

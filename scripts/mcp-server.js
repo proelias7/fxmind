@@ -214,21 +214,35 @@ const TOOL_DEFS = [
             "Also sync knowledge-graph.html (default true). Set false for JSON + index only.",
           default: true,
         },
-        addFact: {
-          type: "object",
-          description: "Optional source-grounded atomic fact to learn before rebuilding; no full topic Markdown is written.",
-          properties: {
-            topic: { type: "string" },
-            text: { type: "string", description: "One concise factual behavior or rule (12-900 characters)." },
-            path: { type: "string", description: "Existing project-relative source file." },
-            evidence: { type: "string", description: "Exact substring present in the source file." },
-            kind: { type: "string", description: "rule, behavior, pitfall, decision or mapping." },
-            symbols: { type: "array", items: { type: "string" } },
-            events: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "fxmind_learn",
+    description:
+      "Save what a task or investigation taught into the team's shared memory (.fxmind/memory/atoms.json). Use it before the final reply of any task that changed code, and whenever you find something the project's memory lacks. Each fact is checked against the source.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        facts: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "object",
+            properties: {
+              topic: { type: "string", description: "Resource, module or subject, e.g. garages." },
+              kind: { type: "string", description: "pitfall, rule, behavior, decision or mapping." },
+              text: { type: "string", description: "One self-contained lesson (12-900 characters), without secrets." },
+              path: { type: "string", description: "Project-relative source file that shows it." },
+              evidence: { type: "string", description: "A snippet copied from that file." },
+              symbols: { type: "array", items: { type: "string" } },
+              events: { type: "array", items: { type: "string" } },
+            },
+            required: ["topic", "text", "path", "evidence"],
+            additionalProperties: false,
           },
-          required: ["topic", "text", "path", "evidence"],
-          additionalProperties: false,
         },
+        nothing: { type: "string", description: "Instead of facts: why the finished work has nothing reusable." },
       },
     },
   },
@@ -969,6 +983,12 @@ async function dispatchTool(name, args, ctx = {}) {
       return fact ? { ...graph, fact } : graph;
     }
 
+    case "fxmind_learn": {
+      const result = require("./lib/learning").learn(root, args);
+      tools.appendMetric(root, { event: "learn", saved: result.saved, refused: result.refused?.length || 0 });
+      return result;
+    }
+
     case "fxmind_check_update": {
       const result = await checkForUpdate({
         projectRoot: root,
@@ -1024,20 +1044,12 @@ async function dispatchTool(name, args, ctx = {}) {
       if (data?.error === "multiple_active_sessions") {
         return data;
       }
-      // Legacy verified sessions may still have eligible memory. New sessions do not invent verification.
       if (gate === "C" && data?.gates?.C?.complete) {
-        try {
-          const autoMemory = require("./lib/auto-memory");
-          const memory = await autoMemory.learnAfterGate(root, data);
-          if (memory.status === "learned") {
-            tools.buildGraph(root, { updateHtml: false });
-          }
-          tools.appendMetric(root, { event: "auto_memory", status: memory.status, reason: memory.reason || null, topic: memory.topic || null });
-          return { ok: true, ...data, autoMemory: memory };
-        } catch (error) {
-          // Learning must not retroactively fail a successfully recorded Gate C.
-          return { ok: true, ...data, autoMemory: { status: "error", reason: "learning_failed" } };
-        }
+        let learning;
+        try { learning = require("./lib/learning").afterGate(root, data); }
+        catch { learning = { status: "skipped", reason: "learning_check_failed" }; } // never fails a recorded Gate C
+        tools.appendMetric(root, { event: "learning_check", status: learning.status, reason: learning.reason || null });
+        return { ok: true, ...data, learning };
       }
       return { ok: true, ...data };
     }
