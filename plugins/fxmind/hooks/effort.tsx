@@ -2286,6 +2286,8 @@ export async function repoWithoutFxmind($: EngineInterface): Promise<string | nu
   let dir = (await $.session.cwd()).replace(/\\/g, '/').replace(/\/+$/, '')
   for (let depth = 0; depth < 6; depth += 1) {
     if (await $.fs.exists(`${dir}/.fxmind/packs.json`)) return null
+    // A fresh clone: the memories came with git and the session start puts the rest back.
+    if (await $.fs.exists(`${dir}/.fxmind/memory`)) return null
     if (await $.fs.exists(`${dir}/.git`)) return (await worktreeOfFxmind($, dir)) ? null : dir
     const parent = dir.replace(/\/[^/]+$/, '')
     if (!parent || parent === dir) break

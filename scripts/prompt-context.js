@@ -186,7 +186,7 @@ async function runHook(env = process.env, builders = {}) {
     return 0;
   }
   try {
-    const root = findProjectRoot(payload.cwd || env.CLAUDE_PROJECT_DIR || process.cwd());
+    const root = (payload.cwd && findProjectRoot(payload.cwd)) || findProjectRoot(env.CLAUDE_PROJECT_DIR || process.cwd());
     const options = { budget: preloadBudget(env) };
     const budgetMs = Number(env.FXMIND_HOOK_BUDGET_MS) > 0 ? Number(env.FXMIND_HOOK_BUDGET_MS) : HOOK_NETWORK_BUDGET_MS;
     const preload = await contextWithin(budgetMs,

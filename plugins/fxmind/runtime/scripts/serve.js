@@ -23,6 +23,8 @@ const panelProviders = require("./lib/panel-providers");
 const panelOrchestration = require("./lib/panel-orchestration");
 const panelModSettings = require("./lib/panel-mod-settings");
 const orchestrationBroker = require("./lib/orchestration-client");
+const panelAddons = require("./lib/panel-addons");
+const addons = require("./addons");
 
 let workspaceRoot = panel.bindWorkspaceRoot(process.env.FXMIND_TARGET || process.cwd(), { exact: true });
 let workspaceIsExplicit = true;
@@ -899,6 +901,25 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (req.method === "POST" && pathname === "/api/addons/prompt") {
+    try {
+      const body = await readBody(req);
+      return sendJson(res, 200, { ok: true, prompt: addons.creationPrompt({ name: String(body.name || ""), goal: String(body.goal || ""), mcp: body.mcp === true }) });
+    } catch {
+      return sendJson(res, 400, { error: "invalid JSON body" });
+    }
+  }
+
+  const addonsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/addons(?:\/([a-z0-9-]+)(?:\/(test))?)?$/);
+  if (addonsMatch) {
+    const resolved = panel.resolveProjectRoot(addonsMatch[1], workspaceRoot, { exact: workspaceIsExplicit });
+    if (!resolved.ok) return sendJson(res, resolved.status || 400, { error: resolved.error });
+    let body;
+    try { body = await readBody(req); } catch { return sendJson(res, 400, { error: "invalid JSON body" }); }
+    const result = await panelAddons.handle(resolved.root, req.method, addonsMatch[2], addonsMatch[3], body);
+    return sendJson(res, result.status, result.body);
+  }
+
   const skillsInstallMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/install$/);
   if (skillsInstallMatch && req.method === "POST") {
     try {
@@ -1325,6 +1346,20 @@ async function resolvePanelPort(port) {
   return { port, reuse: true };
 }
 
+/**
+ * The API runs programs on this machine, so only the panel itself may use it: another site open in the browser can send
+ * requests to 127.0.0.1 (its Origin gives it away) or point its own name here (the Host does).
+ */
+function trustedRequest(req) {
+  const loopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host);
+  const host = String(req.headers.host || "");
+  if (!loopback(host)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const from = origin.replace(/^https?:\/\//i, "");
+  return from === host || (apiOnlyMode && loopback(from)); // the dev UI is served from another port
+}
+
 function createServer() {
   return http.createServer(async (req, res) => {
     const host = req.headers.host || "127.0.0.1";
@@ -1346,6 +1381,7 @@ function createServer() {
     }
 
     if (url.pathname.startsWith("/api/")) {
+      if (!trustedRequest(req)) return sendJson(res, 403, { error: "forbidden" });
       try {
         await handleApi(req, res, url);
       } catch (err) {

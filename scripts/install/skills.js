@@ -114,6 +114,8 @@ function installPackSkillsLayer(targetRoot, skills, allPackSkillNames, options =
 
   // The packs' index was just written: the project's addons add their rows and refresh their skills.
   require("../addons").installAddonSkills(targetRoot);
+  // The skill files were replaced: put back the rules this project learned.
+  require("../lib/learning").applyRules(targetRoot, require("../fxmind-tools").listCorrections(targetRoot));
 
   if (allPackSkillNames.length > 0) {
     actions.removed.push(

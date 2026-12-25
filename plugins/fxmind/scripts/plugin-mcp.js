@@ -14,15 +14,13 @@ const runtime = require("./runtime");
 
 const PLUGIN_ROOT = runtime.PLUGIN_ROOT;
 
-function isInitialized(dir) {
-  return fs.existsSync(path.join(dir, ".fxmind", "packs.json"));
-}
+const { isProject, projectsBelow, findProject } = require("../runtime/scripts/lib/plugin-project");
 
 function projectRoot(env = process.env, cwd = process.cwd()) {
   let selected = env.FXMIND_TARGET || env.CLAUDE_PROJECT_DIR;
   // Hosts that set neither (e.g. some cloud sessions) start the server in the
-  // workspace: accept it only when it is an initialized project, never the plugin.
-  if (!selected && cwd && path.resolve(cwd) !== PLUGIN_ROOT && isInitialized(cwd)) selected = cwd;
+  // workspace: accept it only when it is an fxmind project, never the plugin.
+  if (!selected && cwd && path.resolve(cwd) !== PLUGIN_ROOT) selected = findProject(cwd);
   if (!selected) {
     throw new Error(
       "FXMIND_TARGET is missing. Select a project root in the plugin MCP environment " +
@@ -33,13 +31,12 @@ function projectRoot(env = process.env, cwd = process.cwd()) {
   if (root === PLUGIN_ROOT) {
     throw new Error("FXMIND_TARGET must be the target project, not the plugin installation.");
   }
-  if (!isInitialized(root)) {
-    throw new Error(
-      "No .fxmind/packs.json in the selected project. Run fxmind --agent <client> -y " +
-      "in that project before starting the plugin MCP.",
-    );
-  }
-  return root;
+  if (isProject(root)) return root;
+  const below = projectsBelow(root).filter((dir) => dir !== PLUGIN_ROOT);
+  if (below.length === 1) return below[0];
+  throw new Error(below.length
+    ? "Several fxmind projects under " + root + " (" + below.map((dir) => path.basename(dir)).join(", ") + "): set FXMIND_TARGET to one of them."
+    : "No fxmind in the selected project. Run fxmind --agent <client> -y in that project before starting the plugin MCP.");
 }
 
 function expectedRuntimeVersion() {

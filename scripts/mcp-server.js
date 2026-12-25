@@ -1822,6 +1822,11 @@ if (require.main === module) {
   // A newer fxpilot release installed mid-process changes its tools: tell the client to re-list.
   const toolsChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   fxpilot.onToolsChanged(toolsChanged);
+  // A fresh clone has the memories but not the skills: put them back before the client lists anything.
+  try {
+    const { restored, error } = require("./restore").restore(targetRoot());
+    if (restored || error) process.stderr.write(`[fxmind] ${error ? `could not restore this clone: ${error}` : "restored the skills of this clone"}\n`);
+  } catch (error) { process.stderr.write(`[fxmind] restore: ${error.message}\n`); }
   if (!isReadonly()) addonMcp.refresh(targetRoot()).then((changed) => { if (changed) toolsChanged(); }, () => {});
   startServer();
   // Update in the background once the client is connected; never blocks tools.

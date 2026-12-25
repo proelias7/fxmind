@@ -242,6 +242,8 @@ async function main() {
     return;
   }
 
+  if (argv[0] === "restore") process.exit(require("./restore").runRestoreCli(argv.slice(1)));
+
   if (argv[0] === "addon" || argv[0] === "addons") {
     process.exitCode = await require("./addons").runAddonCli(argv.slice(1));
     return;

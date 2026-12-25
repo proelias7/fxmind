@@ -115,6 +115,8 @@ function validateAddon(dir, { bundled = false } = {}) {
   return { manifest, files: files.map((f) => f.rel) };
 }
 
+const runs = (server) => server.url || [server.command, ...(server.args || [])].join(" ");
+
 function idsIn(dir) {
   try {
     return fs.readdirSync(dir, { withFileTypes: true })
@@ -136,6 +138,21 @@ function getAddon(id) {
 const listAddons = () => [...new Set([...bundledIds(), ...idsIn(externalDir())])].map(getAddon).filter(Boolean);
 
 const sourcesFile = () => path.join(externalDir(), ".sources.json");
+
+/** What an addon brings and runs, without installing it. */
+function previewAddon(input, options = {}) {
+  const fetched = fetchSource(parseSource(input, options.cwd), { ref: options.ref, subpath: options.path });
+  try {
+    const { manifest } = validateAddon(fetched.dir);
+    return {
+      id: manifest.id, label: manifest.label, description: manifest.description, installed: Boolean(getAddon(manifest.id)), skills: skillNames(fetched.dir),
+      servers: Object.entries(manifest.mcpServers || {}).map(([name, s]) => ({ name, runs: runs(s) })),
+      env: (manifest.env || []).map((e) => ({ name: e.name, description: e.description || "" })),
+    };
+  } finally {
+    fetched.cleanup();
+  }
+}
 
 /** Installs an addon on this machine from owner/repo, a git URL or a folder. It stays off until a project uses it. */
 function addAddon(input, options = {}) {
@@ -293,7 +310,7 @@ function describe(root) {
     from: addon.source === "bundled" ? "fxmind" : sources[addon.id]?.source || addon.dir,
     active: used.some((a) => a.id === addon.id), page: addon.page || null, skills: addon.skills,
     servers: Object.entries(addon.mcpServers).map(([name, s]) => ({
-      name, runs: s.url || [s.command, ...(s.args || [])].join(" "), tools: mcp.cachedTools(addon, name)?.map((t) => t.name) || null,
+      name, runs: runs(s), tools: mcp.cachedTools(addon, name)?.map((t) => t.name) || null,
     })),
     env: addon.env.map((e) => ({ name: e.name, description: e.description || "", secret: e.secret !== false, optional: Boolean(e.optional),
       set: Boolean(addonEnv(addon.id)[e.name] || process.env[e.name] || e.default) })),
@@ -393,6 +410,6 @@ async function runAddonCli(argv = []) {
 }
 
 module.exports = {
-  validateAddon, getAddon, listAddons, addAddon, removeAddon, projectAddons, activeAddons, isActive, installAddonSkills, setAddon,
+  validateAddon, getAddon, listAddons, addAddon, previewAddon, removeAddon, projectAddons, activeAddons, isActive, installAddonSkills, setAddon,
   setAddonEnv, resolveServer, describe, creationPrompt, runAddonCli, externalDir, projectFile,
 };
