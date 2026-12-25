@@ -79,16 +79,6 @@ function formatAgentKind(kind) {
   return labels[kind] || `${kind} `;
 }
 
-function generatePanelBuild(reason) {
-  const { buildPanel, printBuildResult } = require("./lib/panel-build");
-  const result = buildPanel({
-    installDependencies: true,
-    strict: true,
-  });
-  printBuildResult(result, reason);
-  return result;
-}
-
 /** The global install: the CLI (already refreshed by the self-update) and the user-scoped plugins. No project files. */
 function installGlobalOnly(options) {
   const agents = options.agents && options.agents.length ? options.agents : [...DEFAULT_AGENTS];
@@ -538,8 +528,6 @@ async function main() {
     if (lastAgentLabel) {
       console.log("");
     }
-
-    generatePanelBuild("update");
     if (atomicResult) {
       console.log(`[FXMIND] Atomic memory migration: ${atomicResult.atomicIndex?.nodes ?? 0} nodes; plugins: ${atomicResult.plugins.join(", ") || "none"}.`);
     }
@@ -743,8 +731,6 @@ async function main() {
     ) {
     installProjectCursorIntegration(options.target, options, agents, packs);
   }
-
-  generatePanelBuild("installation");
   if (jevSetup) {
     require("./jev-setup").saveJevSetup(jevSetup);
     console.log("Jev configurada no armazenamento local do usuário. Reinicie o agente/MCP para ativar.");

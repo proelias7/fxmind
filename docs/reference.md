@@ -209,17 +209,32 @@ fxmind playbooks show <id>                # rendered with current lines
 
 MCP: `fxmind_playbook` (list / match / get / check). `FXMIND_PRELOAD_BUDGET` overrides the per-kind budget.
 
+## Audit scanner (FiveM)
+
+```bash
+fxmind audit scan garages      # one resource, by folder name or path
+fxmind audit scan --all        # every resource, the ones to audit first on top
+```
+
+A script reads the Lua and lists every entry point a player can call (net events, `Tunnel.bindInterface` functions, callbacks, commands) with permission, cooldown, database use and unchecked parameters, plus risky patterns: keys the player can read, sends to everyone, loops that never rest, hidden code, NUI problems. It follows helper functions of the resource. No tokens are spent; `/fxmind audit` starts from it (MCP `fxmind_fivem_audit_scan`) and confirms each signal in the code.
+
+## Addons
+
+Optional parts of fxmind, on per project: skills, MCP servers, or both. `fxmind addon list | add <owner/repo or folder> | on | off | remove | set | test | check`, or **Addons** in the panel. Bundled: `orchestration` (was always on; stays on where it was enabled) and `desktop` (Windows screen and program control). What a project uses is in `.fxmind/project.json`, shared through git; keys stay in `~/.fxmind/addon-env.json`. An addon's MCP tools appear in fxmind's own server as `<addon>_<tool>`. `/fxmind addon new <what it should do>` writes one.
+
+## Fresh clones and cloud sessions
+
+Git carries the memories, not the installed skills and modes. When a session starts in a clone without them, they are put back in a few seconds (`fxmind restore`), and no tracked file changes. A session opened in the folder that holds the clones uses the only one with fxmind.
+
 ## Web panel
 
 Local control plane (projects, memories, graph query, gates, PortSpace inbox stub):
 
 ```bash
-fxmind painel                  # http://127.0.0.1:3847/chat
+fxmind painel                  # http://127.0.0.1:3847/
 ```
 
-The panel build is generated automatically during `fxmind -y` installation,
-when `fxmind --update -y` actually changes project files, or the package install lifecycle. The manual command
-`npm run build:web` is only needed when developing the workspace UI.
+The panel is plain HTML, CSS and JavaScript in `web/dashboard/`: there is no build step.
 
 PortSpace/Trello connection is stored in `~/.fxmind/panel.json`.
 

@@ -1,0 +1,6 @@
+{
+  "id": "desktop",
+  "label": "Controle do Windows",
+  "description": "Deixa o agente ver a tela e usar os programas do Windows (mouse, teclado e janelas). Só funciona no Windows.",
+  "tools": ["desktop"]
+}

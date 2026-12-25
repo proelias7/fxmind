@@ -69,14 +69,6 @@ test("Dashboard: settings offer only values the backend accepts",()=>{
  assert.doesNotMatch(page,/read-only/);
 });
 
-test("Dashboard: build contains every source file",()=>{
- const files=fs.readdirSync(path.join(root,"web/dashboard")).sort();
- assert.deepEqual(fs.readdirSync(path.join(root,"web/dist")).sort(),files);
- for(const file of files){
-  assert.deepEqual(fs.readFileSync(path.join(root,"web/dashboard",file)),fs.readFileSync(path.join(root,"web/dist",file)),file);
- }
-});
-
 test("Impeccable: chat panel opens the web settings, which hold the chat's advanced options",()=>{
  const text=fs.readFileSync(path.join(root,"plugins/fxmind/hooks/effort.tsx"),"utf8");
  assert.match(text,/panelAction\('settings-web', 'More settings ↗', \(\) => openWebSettings\(\$\)\)/);

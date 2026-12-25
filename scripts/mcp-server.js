@@ -861,7 +861,7 @@ const TOOL_DEFS = [
       },
     },
   },
-  // Desktop agent: listed on Windows only (tool group "desktop").
+  // The desktop addon, Windows only.
   ...desktopAgent.TOOL_DEFS,
   // fxpilot: Windows with the fivem pack (tool group "fxpilot"); calls go to `fxpilot mcp`.
   ...fxpilot.TOOL_DEFS,
@@ -1342,7 +1342,7 @@ function enabledToolGroups(root, env = process.env, platform = process.platform)
   }
   const groups = new Set(["panel"]);
   for (const addon of addons.activeAddons(root)) for (const group of addon.tools || []) if (addon.source === "bundled") groups.add(group);
-  if (platform === "win32") groups.add("desktop");
+  if (platform !== "win32") groups.delete("desktop");
   if (storage.status(root, env).configured) groups.add("storage");
   if (hasFivemPack(root)) {
     groups.add("fivem");

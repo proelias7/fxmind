@@ -3,21 +3,17 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const { createHash } = require("node:crypto");
-const { DASHBOARD_SOURCE, WEB_DIST, hasDashboardSource } = require("./panel-build");
+const DASHBOARD_SOURCE = path.join(__dirname, "..", "..", "web", "dashboard");
 const { buildPainelArgs } = require("../serve");
 
 describe("FXMIND management dashboard", () => {
   it("ships a maintained source instead of the old chat bundle", () => {
-    assert.equal(hasDashboardSource(), true);
-    for (const filename of ["index.html", "dashboard.css", "dashboard.js", "design-system.css", "memory-graph.js", "orchestration-canvas.js", "addons.js", "controls.js", "logo.png", "favicon.png"]) {
-      const source = fs.readFileSync(path.join(DASHBOARD_SOURCE, filename));
-      const published = fs.readFileSync(path.join(WEB_DIST, filename));
-      assert.deepEqual(source, published, filename);
-    }
-    const html = fs.readFileSync(path.join(WEB_DIST, "index.html"), "utf8");
+    const html = fs.readFileSync(path.join(DASHBOARD_SOURCE, "index.html"), "utf8");
+    // Everything the page loads is in the folder that is served.
+    const scripts = fs.readFileSync(path.join(DASHBOARD_SOURCE, "dashboard.js"), "utf8");
+    for (const [, name] of [...html.matchAll(/(?:href|src)="\/([\w.-]+)"/g), ...scripts.matchAll(/from '\.\/([\w.-]+)'/g)]) assert.ok(fs.existsSync(path.join(DASHBOARD_SOURCE, name)), name);
     assert.match(html, /FXMIND — Dashboard/);
     assert.doesNotMatch(html, /index-s5QWr5Tj|\/assets\/index-|chat-container|mensagens/);
-    assert.equal(fs.existsSync(path.join(WEB_DIST, "assets")), false);
     assert.deepEqual(buildPainelArgs([]), ["--open", "--path", "/"]);
   });
 
