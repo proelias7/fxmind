@@ -21,6 +21,7 @@ const CATALOG = Object.freeze([
   { id: "fxmind_db_status", purpose: "Inspect whether the project database connection is configured", cues: ["mysql", "banco", "database", "conexão", "conexao"] },
   { id: "fxmind_db_schema", purpose: "Read database table structure and columns", cues: ["schema", "tabela", "coluna", "sql"] },
   { id: "fxmind_fivem_status", purpose: "Inspect the status of the FiveM development server", cues: ["fivem", "servidor", "server", "rcon"] },
+  { id: "fxmind_fivem_audit_scan", purpose: "List what players can call in a FiveM resource and what protects it", cues: ["audit", "auditar", "auditoria", "exploit", "vulnerabilidade", "segurança", "seguranca"] },
   { id: "fxmind_fivem_console_tail", purpose: "Read recent FiveM server console output", cues: ["console", "log", "logs", "erro do servidor"] },
   { id: "fxmind_storage_status", purpose: "Inspect storage/S3 configuration without uploading", cues: ["storage", "s3", "r2", "bucket"] },
 ]);

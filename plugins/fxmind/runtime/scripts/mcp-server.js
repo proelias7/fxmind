@@ -494,6 +494,18 @@ const TOOL_DEFS = [
     inputSchema: { type: "object", properties: {} },
   },
   {
+    name: "fxmind_fivem_audit_scan",
+    description:
+      "First step of a FiveM audit, by script: every entry point a player can call in a resource (events, Tunnel, callbacks, commands) with permission, cooldown and database use, plus risky patterns and NUI problems, worst first with file:line. Signals to confirm by reading the lines, not findings. Use it instead of grepping. Without resource: every resource of the server, the ones to audit first on top.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        resource: { type: "string", description: "Folder name or project-relative path. Leave out to rank all resources." },
+        limit: { type: "number", description: "Rows per table (default 60; ranking 25)" },
+      },
+    },
+  },
+  {
     name: "fxmind_fivem_cmd",
     description:
       "Send allowlisted FXServer console command over local UDP RCON. Requires fxmind fivem install. Call fxmind_fivem_status first — only when available:true. Never auto-runs install. If install missing or console not running, returns an error (do not claim success).",
@@ -1101,6 +1113,12 @@ async function dispatchTool(name, args, ctx = {}) {
     case "fxmind_fivem_status":
       return { ...(await fivemRcon.statusProbe()), fxpilot: fxpilot.status(root) };
 
+    case "fxmind_fivem_audit_scan": {
+      const scan = require("./fivem-audit-scan");
+      const options = Number(args.limit) > 0 ? { limit: Number(args.limit) } : {};
+      return { ok: true, text: args.resource ? scan.formatScan(scan.scanResource(scan.resolveResource(root, String(args.resource))), options) : scan.formatRanking(root, options) };
+    }
+
     case "fxmind_fivem_cmd":
       return tools.withFileLockAsync(root, "fivem-rcon", () =>
         fivemRcon.execRcon(args.command || ""),
@@ -1270,6 +1288,7 @@ function formatToolResult(toolName, result) {
   if (toolName === "fxmind_playbook" && result?.ok && result.text && !result.playbook) {
     return result.text;
   }
+  if (toolName === "fxmind_fivem_audit_scan" && result?.ok) return result.text;
   return JSON.stringify(result);
 }
 
@@ -1353,6 +1372,7 @@ const READONLY_TOOLS = new Set([
   "fxmind_read_file",
   "fxmind_check_update",
   "fxmind_fivem_status",
+  "fxmind_fivem_audit_scan",
   "fxmind_db_status",
   "fxmind_db_query",
   "fxmind_db_schema",
