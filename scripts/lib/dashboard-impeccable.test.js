@@ -4,13 +4,13 @@ const fs=require("node:fs"),path=require("node:path");
 const root=path.resolve(__dirname,"../..");
 const source=name=>fs.readFileSync(path.join(root,"web/dashboard",name),"utf8");
 
-test("Dashboard: opens on the memory canvas, with one top bar and three destinations",()=>{
+test("Dashboard: opens on the memory canvas, with one top bar and few destinations",()=>{
  const html=source("index.html"),js=source("dashboard.js");
  assert.match(html,/<header class="bar">/);
  assert.doesNotMatch(html,/class="sidebar"|class="topbar"|nav-caption/);
  assert.match(html,/<select id="project-select" aria-label="Buscar ou selecionar projeto"/);
  assert.equal((html.match(/id="project-select"/g)||[]).length,1);
- assert.deepEqual((html.match(/data-page="[a-z]+"/g)||[]),['data-page="memory"','data-page="orchestration"','data-page="settings"']);
+ assert.deepEqual((html.match(/data-page="[a-z]+"/g)||[]),['data-page="memory"','data-page="orchestration"','data-page="addons"','data-page="settings"']);
  assert.match(js,/page: 'memory'/);
  assert.match(js,/class="memory" id="memory-graph"/);
  assert.doesNotMatch(js,/function overview|Visão geral/);
