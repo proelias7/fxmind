@@ -242,6 +242,11 @@ async function main() {
     return;
   }
 
+  if (argv[0] === "addon" || argv[0] === "addons") {
+    process.exitCode = await require("./addons").runAddonCli(argv.slice(1));
+    return;
+  }
+
   if (argv[0] === "pack") {
     process.exitCode = 0;
     Promise.resolve(runPackCli(argv.slice(1))).then((code) => process.exit(code));

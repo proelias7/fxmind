@@ -112,6 +112,9 @@ function installPackSkillsLayer(targetRoot, skills, allPackSkillNames, options =
     actions.index = writePackSkillsIndex(targetRoot, skills, packSkillOptions);
   }
 
+  // The packs' index was just written: the project's addons add their rows and refresh their skills.
+  require("../addons").installAddonSkills(targetRoot);
+
   if (allPackSkillNames.length > 0) {
     actions.removed.push(
       ...removePackSkillsFromAgentDirs(targetRoot, allPackSkillNames),

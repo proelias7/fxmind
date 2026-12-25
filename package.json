@@ -18,6 +18,7 @@
     "scripts",
     "templates",
     "packs",
+    "addons",
     "web/dist",
     "web/dashboard"
   ],

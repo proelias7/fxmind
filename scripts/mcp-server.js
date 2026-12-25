@@ -43,6 +43,8 @@ const independentReview = require("./lib/independent-review");
 const desktopAgent = require("./desktop-agent");
 const fxpilot = require("./fxpilot");
 const mcpSkills = require("./lib/mcp-skills");
+const addonMcp = require("./lib/addon-mcp");
+const addons = require("./addons");
 const elicitation = require("./lib/mcp-elicitation");
 
 // Dual-era: the stateless 2026-07-28 revision (server/discover, per-request
@@ -1256,7 +1258,7 @@ async function dispatchTool(name, args, ctx = {}) {
     }
 
     default:
-      return { ok: false, error: `Unknown tool: ${name}` };
+      return (await addonMcp.call(root, name, args)) || { ok: false, error: `Unknown tool: ${name}` };
   }
 }
 
@@ -1281,9 +1283,9 @@ const TOOL_GROUPS = {
   fivem: (name) => name.startsWith("fxmind_fivem_"),
   db: (name) => name.startsWith("fxmind_db_") && name !== "fxmind_db_status",
   panel: (name) =>
-    name.startsWith("fxmind_panel_") ||
-    name === "fxmind_subagent_run" ||
-    name.startsWith("fxmind_orchestrat"),
+    name.startsWith("fxmind_panel_"),
+  // The orchestration addon.
+  orchestration: (name) => name === "fxmind_subagent_run" || name.startsWith("fxmind_orchestrat"),
   // Windows-only: off Windows every call fails, so the schemas would only cost context.
   desktop: (name) => desktopAgent.TOOL_NAMES.has(name),
   // fxpilot (fivem pack, Windows only).
@@ -1320,6 +1322,7 @@ function enabledToolGroups(root, env = process.env, platform = process.platform)
     return groups;
   }
   const groups = new Set(["panel"]);
+  for (const addon of addons.activeAddons(root)) for (const group of addon.tools || []) if (addon.source === "bundled") groups.add(group);
   if (platform === "win32") groups.add("desktop");
   if (storage.status(root, env).configured) groups.add("storage");
   if (hasFivemPack(root)) {
@@ -1386,7 +1389,7 @@ function listTools(root = targetRoot(), env = process.env, platform = process.pl
   const groups = enabledToolGroups(root, env, platform);
   const readonly = isReadonly(env);
   const hidden = supersededTools(root, groups);
-  return liveToolDefs().filter((tool) => {
+  const own = liveToolDefs().filter((tool) => {
     if (readonly && !READONLY_TOOLS.has(tool.name)) return false;
     if (hidden.has(tool.name)) return false;
     const group = toolGroupOf(tool.name);
@@ -1397,6 +1400,8 @@ function listTools(root = targetRoot(), env = process.env, platform = process.pl
       idempotentHint: true, openWorldHint: false,
     } }
     : tool);
+  const names = new Set(own.map((tool) => tool.name));
+  return readonly ? own : [...own, ...addonMcp.toolDefs(root).filter((tool) => !names.has(tool.name))];
 }
 
 function send(message) {
@@ -1815,7 +1820,9 @@ function startServer() {
 
 if (require.main === module) {
   // A newer fxpilot release installed mid-process changes its tools: tell the client to re-list.
-  fxpilot.onToolsChanged(() => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
+  const toolsChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+  fxpilot.onToolsChanged(toolsChanged);
+  if (!isReadonly()) addonMcp.refresh(targetRoot()).then((changed) => { if (changed) toolsChanged(); }, () => {});
   startServer();
   // Update in the background once the client is connected; never blocks tools.
   if (process.env.FXMIND_NO_AUTO_UPDATE !== "1") {
