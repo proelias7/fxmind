@@ -3624,6 +3624,27 @@ describe('updates', () => {
     await ui.unmount()
   })
 
+  test('the panel lines up: both bins centre on the word, the first effort word starts with the button labels', DESK, async ($, on) => {
+    world(on, { installed: '1.0.1', latest: '1.0.1' })
+    await start($)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
+    await pastSetup(ui)
+    await ui.press({ key: 'dash-settings' })
+    type Node = { props?: Record<string, unknown>; children?: Node[] }
+    const at = (n: Node, key: string): Node | undefined => n?.props?.key === key ? n : (n?.children ?? []).map(c => at(c, key)).find(Boolean)
+    const tree = (await ui.drawn()) as Node
+    const bins = at(tree, 'settings-uninstall-bin')?.children ?? []
+    expect(bins.length).toBe(2)
+    for (const bin of bins) expect(bin.props).toMatchObject({ top: 0, bottom: 0, alignItems: 'center' })
+    const pad = at(tree, 'cheap')?.props?.paddingLeft as number
+    expect(pad).toBeGreaterThan(1)
+    expect(at(tree, 'settings-close-box')?.props?.marginX).toBe(-pad)
+    // A boxed button is about 8 px taller than its row, and a gap of 1 is about 10 px.
+    expect(at(tree, 'settings-body')?.props?.gap as number).toBeGreaterThan(1)
+    await ui.unmount()
+  })
+
   test('Uninstall in the panel asks for a second press, then uninstalls and reloads', DESK, async ($, on) => {
     const w = world(on, { installed: '1.0.1', latest: '1.0.1' })
     await start($)
