@@ -4,13 +4,13 @@ const fs=require("node:fs"),path=require("node:path");
 const root=path.resolve(__dirname,"../..");
 const source=name=>fs.readFileSync(path.join(root,"web/dashboard",name),"utf8");
 
-test("Dashboard: opens on the memory canvas, with one top bar and three destinations",()=>{
+test("Dashboard: opens on the memory canvas, with one top bar and few destinations",()=>{
  const html=source("index.html"),js=source("dashboard.js");
  assert.match(html,/<header class="bar">/);
  assert.doesNotMatch(html,/class="sidebar"|class="topbar"|nav-caption/);
  assert.match(html,/<select id="project-select" aria-label="Buscar ou selecionar projeto"/);
  assert.equal((html.match(/id="project-select"/g)||[]).length,1);
- assert.deepEqual((html.match(/data-page="[a-z]+"/g)||[]),['data-page="memory"','data-page="orchestration"','data-page="settings"']);
+ assert.deepEqual((html.match(/data-page="[a-z]+"/g)||[]),['data-page="memory"','data-page="orchestration"','data-page="addons"','data-page="settings"']);
  assert.match(js,/page: 'memory'/);
  assert.match(js,/class="memory" id="memory-graph"/);
  assert.doesNotMatch(js,/function overview|Visão geral/);
@@ -67,14 +67,6 @@ test("Dashboard: settings offer only values the backend accepts",()=>{
  assert.match(cli,/\["manual", "always", "on_diff"\]\.includes\(value\)/);
  for(const value of ["ask","auto","full","on_diff","always","manual","quick"]) assert.ok(page.includes("{value:'"+value+"'"),value);
  assert.doesNotMatch(page,/read-only/);
-});
-
-test("Dashboard: build contains every source file",()=>{
- const files=fs.readdirSync(path.join(root,"web/dashboard")).sort();
- assert.deepEqual(fs.readdirSync(path.join(root,"web/dist")).sort(),files);
- for(const file of files){
-  assert.deepEqual(fs.readFileSync(path.join(root,"web/dashboard",file)),fs.readFileSync(path.join(root,"web/dist",file)),file);
- }
 });
 
 test("Impeccable: chat panel opens the web settings, which hold the chat's advanced options",()=>{

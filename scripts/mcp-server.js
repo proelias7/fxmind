@@ -43,6 +43,8 @@ const independentReview = require("./lib/independent-review");
 const desktopAgent = require("./desktop-agent");
 const fxpilot = require("./fxpilot");
 const mcpSkills = require("./lib/mcp-skills");
+const addonMcp = require("./lib/addon-mcp");
+const addons = require("./addons");
 const elicitation = require("./lib/mcp-elicitation");
 
 // Dual-era: the stateless 2026-07-28 revision (server/discover, per-request
@@ -214,21 +216,35 @@ const TOOL_DEFS = [
             "Also sync knowledge-graph.html (default true). Set false for JSON + index only.",
           default: true,
         },
-        addFact: {
-          type: "object",
-          description: "Optional source-grounded atomic fact to learn before rebuilding; no full topic Markdown is written.",
-          properties: {
-            topic: { type: "string" },
-            text: { type: "string", description: "One concise factual behavior or rule (12-900 characters)." },
-            path: { type: "string", description: "Existing project-relative source file." },
-            evidence: { type: "string", description: "Exact substring present in the source file." },
-            kind: { type: "string", description: "rule, behavior, pitfall, decision or mapping." },
-            symbols: { type: "array", items: { type: "string" } },
-            events: { type: "array", items: { type: "string" } },
+      },
+    },
+  },
+  {
+    name: "fxmind_learn",
+    description:
+      "Save what a task or investigation taught into the team's shared memory (.fxmind/memory/atoms.json). Use it before the final reply of any task that changed code, and whenever you find something the project's memory lacks. Each fact is checked against the source.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        facts: {
+          type: "array",
+          maxItems: 10,
+          items: {
+            type: "object",
+            properties: {
+              topic: { type: "string", description: "Resource, module or subject, e.g. garages." },
+              kind: { type: "string", description: "pitfall, rule, behavior, decision or mapping." },
+              text: { type: "string", description: "One self-contained lesson (12-900 characters), without secrets." },
+              path: { type: "string", description: "Project-relative source file that shows it." },
+              evidence: { type: "string", description: "A snippet copied from that file." },
+              symbols: { type: "array", items: { type: "string" } },
+              events: { type: "array", items: { type: "string" } },
+            },
+            required: ["topic", "text", "path", "evidence"],
+            additionalProperties: false,
           },
-          required: ["topic", "text", "path", "evidence"],
-          additionalProperties: false,
         },
+        nothing: { type: "string", description: "Instead of facts: why the finished work has nothing reusable." },
       },
     },
   },
@@ -476,6 +492,18 @@ const TOOL_DEFS = [
     description:
       "Local FiveM status: fxpilot (fxpilot.configured, placeholders, next) and the RCON fallback (available). With fxpilot.configured use fxpilot's env_status / env_control / server_command / game_run / logs. Otherwise RCON: available:true only when fxmind fivem install was run AND the console responds; installed:false → fxmind_fivem_install once; serverReachable:false → ask the user to start fivem-start.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "fxmind_fivem_audit_scan",
+    description:
+      "First step of a FiveM audit, by script: every entry point a player can call in a resource (events, Tunnel, callbacks, commands) with permission, cooldown and database use, plus risky patterns and NUI problems, worst first with file:line. Signals to confirm by reading the lines, not findings. Use it instead of grepping. Without resource: every resource of the server, the ones to audit first on top.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        resource: { type: "string", description: "Folder name or project-relative path. Leave out to rank all resources." },
+        limit: { type: "number", description: "Rows per table (default 60; ranking 25)" },
+      },
+    },
   },
   {
     name: "fxmind_fivem_cmd",
@@ -833,7 +861,7 @@ const TOOL_DEFS = [
       },
     },
   },
-  // Desktop agent: listed on Windows only (tool group "desktop").
+  // The desktop addon, Windows only.
   ...desktopAgent.TOOL_DEFS,
   // fxpilot: Windows with the fivem pack (tool group "fxpilot"); calls go to `fxpilot mcp`.
   ...fxpilot.TOOL_DEFS,
@@ -954,7 +982,7 @@ async function dispatchTool(name, args, ctx = {}) {
     }
 
     case "fxmind_query":
-      return tools.queryGraphAsync(root, args.question || "", {
+      return tools.queryGraph(root, args.question || "", {
         dfs: Boolean(args.dfs),
         budget: Number(args.budget) || 1500,
       });
@@ -967,6 +995,12 @@ async function dispatchTool(name, args, ctx = {}) {
         updateHtml: args.updateHtml !== false,
       });
       return fact ? { ...graph, fact } : graph;
+    }
+
+    case "fxmind_learn": {
+      const result = require("./lib/learning").learn(root, args);
+      tools.appendMetric(root, { event: "learn", saved: result.saved, refused: result.refused?.length || 0 });
+      return result;
     }
 
     case "fxmind_check_update": {
@@ -1024,20 +1058,12 @@ async function dispatchTool(name, args, ctx = {}) {
       if (data?.error === "multiple_active_sessions") {
         return data;
       }
-      // Legacy verified sessions may still have eligible memory. New sessions do not invent verification.
       if (gate === "C" && data?.gates?.C?.complete) {
-        try {
-          const autoMemory = require("./lib/auto-memory");
-          const memory = await autoMemory.learnAfterGate(root, data);
-          if (memory.status === "learned") {
-            tools.buildGraph(root, { updateHtml: false });
-          }
-          tools.appendMetric(root, { event: "auto_memory", status: memory.status, reason: memory.reason || null, topic: memory.topic || null });
-          return { ok: true, ...data, autoMemory: memory };
-        } catch (error) {
-          // Learning must not retroactively fail a successfully recorded Gate C.
-          return { ok: true, ...data, autoMemory: { status: "error", reason: "learning_failed" } };
-        }
+        let learning;
+        try { learning = require("./lib/learning").afterGate(root, data); }
+        catch { learning = { status: "skipped", reason: "learning_check_failed" }; } // never fails a recorded Gate C
+        tools.appendMetric(root, { event: "learning_check", status: learning.status, reason: learning.reason || null });
+        return { ok: true, ...data, learning };
       }
       return { ok: true, ...data };
     }
@@ -1086,6 +1112,12 @@ async function dispatchTool(name, args, ctx = {}) {
 
     case "fxmind_fivem_status":
       return { ...(await fivemRcon.statusProbe()), fxpilot: fxpilot.status(root) };
+
+    case "fxmind_fivem_audit_scan": {
+      const scan = require("./fivem-audit-scan");
+      const options = Number(args.limit) > 0 ? { limit: Number(args.limit) } : {};
+      return { ok: true, text: args.resource ? scan.formatScan(scan.scanResource(scan.resolveResource(root, String(args.resource))), options) : scan.formatRanking(root, options) };
+    }
 
     case "fxmind_fivem_cmd":
       return tools.withFileLockAsync(root, "fivem-rcon", () =>
@@ -1244,7 +1276,7 @@ async function dispatchTool(name, args, ctx = {}) {
     }
 
     default:
-      return { ok: false, error: `Unknown tool: ${name}` };
+      return (await addonMcp.call(root, name, args)) || { ok: false, error: `Unknown tool: ${name}` };
   }
 }
 
@@ -1256,6 +1288,7 @@ function formatToolResult(toolName, result) {
   if (toolName === "fxmind_playbook" && result?.ok && result.text && !result.playbook) {
     return result.text;
   }
+  if (toolName === "fxmind_fivem_audit_scan" && result?.ok) return result.text;
   return JSON.stringify(result);
 }
 
@@ -1269,9 +1302,9 @@ const TOOL_GROUPS = {
   fivem: (name) => name.startsWith("fxmind_fivem_"),
   db: (name) => name.startsWith("fxmind_db_") && name !== "fxmind_db_status",
   panel: (name) =>
-    name.startsWith("fxmind_panel_") ||
-    name === "fxmind_subagent_run" ||
-    name.startsWith("fxmind_orchestrat"),
+    name.startsWith("fxmind_panel_"),
+  // The orchestration addon.
+  orchestration: (name) => name === "fxmind_subagent_run" || name.startsWith("fxmind_orchestrat"),
   // Windows-only: off Windows every call fails, so the schemas would only cost context.
   desktop: (name) => desktopAgent.TOOL_NAMES.has(name),
   // fxpilot (fivem pack, Windows only).
@@ -1308,7 +1341,8 @@ function enabledToolGroups(root, env = process.env, platform = process.platform)
     return groups;
   }
   const groups = new Set(["panel"]);
-  if (platform === "win32") groups.add("desktop");
+  for (const addon of addons.activeAddons(root)) for (const group of addon.tools || []) if (addon.source === "bundled") groups.add(group);
+  if (platform !== "win32") groups.delete("desktop");
   if (storage.status(root, env).configured) groups.add("storage");
   if (hasFivemPack(root)) {
     groups.add("fivem");
@@ -1338,6 +1372,7 @@ const READONLY_TOOLS = new Set([
   "fxmind_read_file",
   "fxmind_check_update",
   "fxmind_fivem_status",
+  "fxmind_fivem_audit_scan",
   "fxmind_db_status",
   "fxmind_db_query",
   "fxmind_db_schema",
@@ -1374,7 +1409,7 @@ function listTools(root = targetRoot(), env = process.env, platform = process.pl
   const groups = enabledToolGroups(root, env, platform);
   const readonly = isReadonly(env);
   const hidden = supersededTools(root, groups);
-  return liveToolDefs().filter((tool) => {
+  const own = liveToolDefs().filter((tool) => {
     if (readonly && !READONLY_TOOLS.has(tool.name)) return false;
     if (hidden.has(tool.name)) return false;
     const group = toolGroupOf(tool.name);
@@ -1385,6 +1420,8 @@ function listTools(root = targetRoot(), env = process.env, platform = process.pl
       idempotentHint: true, openWorldHint: false,
     } }
     : tool);
+  const names = new Set(own.map((tool) => tool.name));
+  return readonly ? own : [...own, ...addonMcp.toolDefs(root).filter((tool) => !names.has(tool.name))];
 }
 
 function send(message) {
@@ -1803,7 +1840,14 @@ function startServer() {
 
 if (require.main === module) {
   // A newer fxpilot release installed mid-process changes its tools: tell the client to re-list.
-  fxpilot.onToolsChanged(() => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" }));
+  const toolsChanged = () => send({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
+  fxpilot.onToolsChanged(toolsChanged);
+  // A fresh clone has the memories but not the skills: put them back before the client lists anything.
+  try {
+    const { restored, error } = require("./restore").restore(targetRoot());
+    if (restored || error) process.stderr.write(`[fxmind] ${error ? `could not restore this clone: ${error}` : "restored the skills of this clone"}\n`);
+  } catch (error) { process.stderr.write(`[fxmind] restore: ${error.message}\n`); }
+  if (!isReadonly()) addonMcp.refresh(targetRoot()).then((changed) => { if (changed) toolsChanged(); }, () => {});
   startServer();
   // Update in the background once the client is connected; never blocks tools.
   if (process.env.FXMIND_NO_AUTO_UPDATE !== "1") {

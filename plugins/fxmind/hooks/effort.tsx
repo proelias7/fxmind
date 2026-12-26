@@ -413,6 +413,16 @@ If the message is a short follow-up to ongoing work ("yes", "go", "ok", "continu
 
 Reply with JSON only: {"model":"haiku|sonnet|opus|fable","effort":"low|medium|high|xhigh|max","sure":0.0-1.0 how sure you are of the effort,"why":"at most 6 words, in the user's language"}`
 
+/**
+ * The fields of a reply that is almost JSON. Haiku 5.5 closes about 1 in 20 verdicts with a stray quote
+ * (`"why":"Large refactor","}`), most of them on big jobs, and each one lost left the effort where it was.
+ */
+function looseVerdict(text: string): Record<string, unknown> {
+  const field = (name: string) => text.match(new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`))?.[1]
+  const sure = text.match(/"sure"\s*:\s*([0-9.]+)/)?.[1]
+  return { model: field('model'), effort: field('effort'), why: field('why'), ...(sure ? { sure: Number(sure) } : {}) }
+}
+
 /** Reads `{ model, effort, why }` out of a reply, or nothing when it doesn't hold one. */
 export function parseVerdict(text: string): { model: ModelKey; effort: Effort; why: string; sure?: number; handoff?: string } | undefined {
   const match = text.match(/\{[\s\S]*\}/)
@@ -421,7 +431,7 @@ export function parseVerdict(text: string): { model: ModelKey; effort: Effort; w
   try {
     raw = JSON.parse(match[0])
   } catch {
-    return undefined
+    raw = looseVerdict(match[0])
   }
   if (typeof raw !== 'object' || raw === null) return undefined
   const { model, effort, why, sure, handoff } = raw as Record<string, unknown>
@@ -2286,6 +2296,8 @@ export async function repoWithoutFxmind($: EngineInterface): Promise<string | nu
   let dir = (await $.session.cwd()).replace(/\\/g, '/').replace(/\/+$/, '')
   for (let depth = 0; depth < 6; depth += 1) {
     if (await $.fs.exists(`${dir}/.fxmind/packs.json`)) return null
+    // A fresh clone: the memories came with git and the session start puts the rest back.
+    if (await $.fs.exists(`${dir}/.fxmind/memory`)) return null
     if (await $.fs.exists(`${dir}/.git`)) return (await worktreeOfFxmind($, dir)) ? null : dir
     const parent = dir.replace(/\/[^/]+$/, '')
     if (!parent || parent === dir) break

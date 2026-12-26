@@ -373,7 +373,7 @@ function graphRelations(nodes) {
     edge(node.id, resourceNodes.get(resource).id, "belongs-to");
   }
   for (const node of nodes) {
-    if (node.group !== "memory-atom" && node.group !== "verified-atom") continue;
+    if (node.group !== "memory-atom") continue;
     for (const name of [...(node.symbols || []), ...(node.events || [])]) {
       for (const target of (bySymbol.get(name.toLowerCase()) || []).slice(0, 12)) {
         edge(node.id, target.id, "references-symbol");
@@ -464,11 +464,21 @@ function migrateLegacyManual(root) {
     return { migrated: true, records: records.length };
   });
 }
+const evidenceRegex = (evidence) => new RegExp(evidence.trim().split(/\s+/)
+  .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"));
+/** Offset of the evidence in the source: exact, or with other spacing (agents re-indent and join lines). -1 if absent. */
+function locateEvidence(source, evidence) {
+  const exact = source.indexOf(evidence);
+  return exact >= 0 ? exact : source.search(evidenceRegex(evidence));
+}
+function evidenceEnd(source, offset, evidence) {
+  return offset + source.slice(offset).match(evidenceRegex(evidence))[0].length;
+}
 function addFact(root, input) {
   const topic = String(input?.topic || "").trim().slice(0, 80);
   const content = String(input?.text || "").trim();
   const relative = asUnix(String(input?.path || "").replace(/^\.\//, ""));
-  const evidence = String(input?.evidence || "").trim();
+  let evidence = String(input?.evidence || "").trim();
   if (!topic || content.length < 12 || content.length > 900 || !relative || evidence.length < 4) {
     throw new Error("Atomic fact requires topic, text (12-900 chars), project path and exact source evidence.");
   }
@@ -481,7 +491,11 @@ function addFact(root, input) {
   const stat = fs.statSync(abs);
   if (!stat.isFile() || stat.size > 1024 * 1024) throw new Error("Source is not a regular bounded file.");
   const source = fs.readFileSync(abs, "utf8");
-  const evidenceOffset = source.indexOf(evidence);
+  const evidenceOffset = locateEvidence(source, evidence);
+  // Keep the source's own text: the fact is rechecked against it after later edits.
+  if (evidenceOffset >= 0 && !source.startsWith(evidence, evidenceOffset)) {
+    evidence = source.slice(evidenceOffset, evidenceEnd(source, evidenceOffset, evidence)).trim();
+  }
   if (evidenceOffset < 0) throw new Error("Evidence does not occur in source. Recheck before learning.");
   const line = source.slice(0, evidenceOffset).split(/\r?\n/).length;
   const sourceHash = crypto.createHash("sha256").update(source).digest("hex");
@@ -510,6 +524,31 @@ function addFact(root, input) {
     writeManual(root, records);
     return { added: true, id, topic, file: relative, line };
   });
+}
+
+/** Rewrites the learned facts: `change(records)` returns the new list. Returns how many were there and are now. */
+function rewriteFacts(root, change) {
+  return withFileLock(root, "atomic-manual-facts", () => {
+    assertManualWritable(root);
+    const before = loadManual(root);
+    const after = change(before.map((entry) => ({ ...entry }))).filter(isRecord);
+    if (JSON.stringify(before) !== JSON.stringify(after)) writeManual(root, after);
+    return { before: before.length, after: after.length };
+  });
+}
+/** The fact with its current line while its evidence still occurs in the source, else null. */
+function currentFact(root, item) {
+  try {
+    const base = path.resolve(root);
+    const source = path.resolve(base, item.file);
+    if (!source.startsWith(base + path.sep) || fs.statSync(source).size > 1024 * 1024) return null;
+    const text = fs.readFileSync(source, "utf8");
+    const sourceHash = crypto.createHash("sha256").update(text).digest("hex");
+    if (sourceHash === item.sourceHash) return item;
+    const offset = item.evidence && item.evidence.length >= 4 ? text.indexOf(item.evidence) : -1;
+    if (offset < 0) return null;
+    return { ...item, sourceHash, line: text.slice(0, offset).split(/\r?\n/).length, confidence: "evidence-rechecked" };
+  } catch { return null; }
 }
 
 /** Learned topics in memory/atoms.json, for the memory index and _index.md. */
@@ -583,47 +622,6 @@ function syncFactIndex(root) {
   });
 }
 
-function verifiedPath(root) { return path.join(resolveDataRoot(root), "graph", "verified-atoms.json"); }
-function loadVerified(root) {
-  const data = safeReadJson(verifiedPath(root));
-  return data && data.version === VERSION && Array.isArray(data.records) ? data.records : [];
-}
-/**
- * Gate V/C stores independently verified, source-exact atomic evidence.
- * It never creates broad topic files or sends source material to an LLM.
- */
-function learnVerifiedSnapshot(root, session, verifiedFiles, learn = {}) {
-  const index = readAtomic(root) || buildAtomic(root);
-  const sourceSet = new Set(verifiedFiles.map(asUnix));
-  const snapshot = learn.snapshot || session?.gates?.V?.snapshot || {};
-  const existing = loadVerified(root);
-  const added = [];
-  for (const node of index.nodes) {
-    if (node.group !== "code-symbol" || !sourceSet.has(node.file)) continue;
-    if (snapshot[node.file] !== node.sourceHash) continue;
-    const id = idFor("verified", node.file + "|" + node.kind + "|" + node.name + "|" + node.sourceHash);
-    if (existing.some((r) => r.id === id)) continue;
-    added.push({
-      id, name: node.name, kind: node.kind, group: "verified-atom",
-      topic: node.topic, resource: node.resource, file: node.file, line: node.line,
-      sourceHash: node.sourceHash, source: learn.source || "gate-v-c", confidence: learn.confidence || "verified",
-      content: node.content, symbols: [node.name], paths: [node.file],
-      verifiedAt: new Date().toISOString(),
-    });
-    if (added.length >= 40) break;
-  }
-  if (!added.length) return { status: "indexed", added: 0 };
-  const dest = verifiedPath(root);
-  fs.mkdirSync(path.dirname(dest), { recursive: true });
-  const tmp = dest + "." + process.pid + ".tmp";
-  try {
-    fs.writeFileSync(tmp, JSON.stringify({ version: VERSION, records: [...existing, ...added].slice(-5000) }), "utf8");
-    fs.renameSync(tmp, dest);
-  } finally { try { fs.unlinkSync(tmp); } catch {} }
-  buildAtomic(root);
-  return { status: "learned", added: added.length };
-}
-
 function buildAtomic(root, options = {}) {
   const resolved = path.resolve(root);
   const previous = options.force ? null : readAtomic(resolved);
@@ -650,23 +648,11 @@ function buildAtomic(root, options = {}) {
     } catch { /* tolerate files concurrently removed by IDE/build */ }
   }
   const all = Object.values(files).flatMap((item) => item.nodes || []);
-  const verified = loadVerified(resolved).filter((item) => files[item.file]?.sourceHash === item.sourceHash);
   // A teammate's edit elsewhere in the file must not discard a learned fact:
   // keep it while its exact evidence still occurs in the current source.
-  const learned = loadManual(resolved).flatMap((item) => {
-    if (files[item.file]?.sourceHash === item.sourceHash) return [item];
-    try {
-      const source = path.resolve(resolved, item.file);
-      if (!source.startsWith(resolved + path.sep) || fs.statSync(source).size > 1024 * 1024) return [];
-      const text = fs.readFileSync(source, "utf8");
-      const sourceHash = crypto.createHash("sha256").update(text).digest("hex");
-      if (sourceHash === item.sourceHash) return [item];
-      const offset = item.evidence && item.evidence.length >= 4 ? text.indexOf(item.evidence) : -1;
-      if (offset < 0) return [];
-      return [{ ...item, sourceHash, line: text.slice(0, offset).split(/\r?\n/).length, confidence: "evidence-rechecked" }];
-    } catch { return []; }
-  });
-  const graph = graphRelations([...all, ...verified, ...learned]);
+  const learned = loadManual(resolved).flatMap((item) =>
+    files[item.file]?.sourceHash === item.sourceHash ? [item] : [currentFact(resolved, item)].filter(Boolean));
+  const graph = graphRelations([...all, ...learned]);
   const result = {
     version: VERSION, generatedAt: new Date().toISOString(),
     projectRoot: asUnix(resolved), scanned, reused, fileCount: Object.keys(files).length,
@@ -712,8 +698,7 @@ function scoreNode(node, concepts, fields = fieldsForNode(node)) {
   if (!matched) return 0;
   // A topic name alone must not outweigh a specific requested behavior.
   const coverage = matched / Math.max(1, concepts.length);
-  return score * (0.2 + 0.8 * coverage) + (coverage === 1 ? 1 : 0)
-    + (node.group === "verified-atom" ? 1.2 : 0);
+  return score * (0.2 + 0.8 * coverage) + (coverage === 1 ? 1 : 0);
 }
 const RECENT_CHECKS = new Map();
 const FULL_SCAN_CHECKS = new Map();
@@ -745,6 +730,13 @@ function indexHasChanged(root, index) {
   return false;
 }
 
+function scopeFilter(scope) {
+  if (!scope) return () => true;
+  const resources = new Set((scope.resources || []).map((name) => String(name).toLowerCase()));
+  const paths = (scope.paths || []).map((p) => asUnix(p).replace(/^\.\//, "").replace(/\/$/, "")).filter(Boolean);
+  return (node) => node.group !== "memory-atom" && (resources.has(node.resource) ||
+    paths.some((p) => node.file === p || String(node.file).startsWith(p + "/")));
+}
 function queryAtomic(root, question, options = {}) {
   let index = readQueryIndex(root);
   if (!index) return null;
@@ -789,8 +781,10 @@ function queryAtomic(root, question, options = {}) {
         })), tokensUsed: retrieval.estimateTokens(content) + 25 };
     }
   }
+  // `scope` keeps the answer to the code some memories are about (their resources and paths).
+  const inScope = scopeFilter(options.scope);
   const ranked = (index.nodes || [])
-    .filter((node) => ["code-symbol", "memory-atom", "verified-atom"].includes(node.group))
+    .filter((node) => ["code-symbol", "memory-atom"].includes(node.group) && inScope(node))
     .map((node) => {
       let fields = NODE_FIELDS.get(node);
       if (!fields) {
@@ -924,4 +918,4 @@ function expandFromSeeds(graph, seeds, concepts, options = {}) {
     ...(node.file ? { file: node.file, line: node.line } : {}),
   }));
 }
-module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, learnVerifiedSnapshot, addFact, loadManual, migrateLegacyManual, listFactTopics, syncFactIndex, manualPath, legacyManualPath };
+module.exports = { VERSION, expandFromSeeds, graphView, indexPath, readAtomic, buildAtomic, queryAtomic, resourceFor, sourceNodes, memoryNodes, scoreNode, addFact, currentFact, rewriteFacts, loadManual, migrateLegacyManual, listFactTopics, syncFactIndex, manualPath, legacyManualPath };

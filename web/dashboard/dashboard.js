@@ -1,6 +1,7 @@
 import { mountMemoryGraph } from './memory-graph.js';
 import { enhanceSelects } from './controls.js';
 import { flowCanvas, roleName } from './orchestration-canvas.js';
+import { addonState, addonsPage, addonField, addonAct } from './addons.js';
 // FXMIND Dashboard. Opens on the memory canvas; conversations remain in CLI hosts.
 const apiBase = '/api';
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -9,7 +10,7 @@ const state = {
   orchestration: null, orchestrationDraft: null, active: null, history: [],
   agent: null, agentDraft: null, subagents: null, subagentDraft: null, subInstall: false,
   providers: [], providerDraft: {}, clis: [], models: {}, saving: false,
-  mod: null, modDraft: null, modKey: '',
+  mod: null, modDraft: null, modKey: '', addons: addonState(),
   scope: 'project', scopeSaved: 'project',
   graphMode: 'memories', graph: null, graphError: null, graphLoading: false,
   graphProjectId: null, graphLoadedMode: null, graphSearch: '', loaded: false,
@@ -19,7 +20,7 @@ const narrow = matchMedia('(max-width: 760px)');
 let memoryCanvas = null;
 let mountedGraph = null;
 let graphRequestId = 0;
-const pages = { memory: 'Memórias', orchestration: 'Orquestração', settings: 'Configurações' };
+const pages = { memory: 'Memórias', addons: 'Addons', orchestration: 'Orquestração', settings: 'Configurações' };
 // Routes of the previous six-page layout still open the right place.
 const aliases = { overview: 'memory', projects: 'memory', agents: 'settings', subagents: 'settings', providers: 'settings' };
 const cliNames = { claude:'Claude', codex:'Codex', opencode:'OpenCode', 'cursor-agent':'Cursor Agent', hermes:'Hermes' };
@@ -151,7 +152,7 @@ const MOD_DEFAULTS = {
   judge:'auto', effortBias:'0', effortFloor:'low', effortCeiling:'max', helpers:'off', modelAuto:'off', compactWith:'haiku',
   refine:'auto', refineWith:'haiku', refineClear:'on', refineSend:'send', handoffSkill:'', handoffAfter:'continue',
   handoffButton:'advised', swampAt:'70', coldPrompt:'compact', coldAt:'100', hide:'reason', layout:'default',
-  theme:'mint', appearance:'auto', language:'en', projectSetup:'ask',
+  theme:'mint', appearance:'auto', language:'en', projectSetup:'ask', learnRules:'auto', dream:'on',
 };
 const modEfforts = ['low','medium','high','xhigh','max'].map(v => ({value:v, label:{low:'Baixo',medium:'Médio',high:'Alto',xhigh:'Muito alto',max:'Máximo'}[v]}));
 const pairs = list => list.map(([value,label]) => ({value,label}));
@@ -195,6 +196,10 @@ function modSettings(group) {
       +'</div><div class="switches">'
       +show('Timer do cache','timer')+show('Linha do juiz','reason')
       +'</div>')
+    +group('Memória','<div class="fields">'
+      +sel('Regras aprendidas de correções','learnRules',pairs([['auto','Entram direto'],['ask','Pedem aprovação']]))
+      +sel('Revisão diária das memórias','dream',pairs([['on','Ligada'],['script','Sem usar IA'],['off','Desligada']]))
+      +'</div>')
     +group('Chat · Projetos','<div class="fields">'
       +sel('Repositório sem memória','projectSetup',pairs([['ask','Oferecer instalação'],['auto','Instalar sozinho'],['off','Não fazer nada']]))
       +'</div>');
@@ -230,6 +235,16 @@ function settings() {
     }).join('')) : '';
   const body = modSettings(group) + agent + subagents + providers;
   return '<div class="page"><header class="page-head"><h1>Configurações</h1></header>'+(body || stateMessage('Configurações indisponíveis'))+'</div>';
+}
+
+const orchestrationOn = () => (state.addons.list || []).some(a => a.id === 'orchestration' && a.active);
+const addonUi = { esc, textField, switchField, stateMessage };
+async function addonAction(action, id) {
+  const project = activeProjectId();
+  if (!project) return;
+  const changed = await addonAct(state.addons, action, id, {api, base:'/projects/'+encodeURIComponent(project)+'/addons', render, notify});
+  // The switch of the orchestration addon also changes its own configuration.
+  if (changed) { setData('orchestration', await api('/orchestration/config')); render(); }
 }
 
 async function loadGraph() {
@@ -278,6 +293,8 @@ function render() {
   for (const el of document.querySelectorAll('[data-page]')) {
     if (el.dataset.page === state.page) el.setAttribute('aria-current','page'); else el.removeAttribute('aria-current');
   }
+  // A page of an addon is only reachable while the project uses it.
+  $('[data-page="orchestration"]').hidden = !orchestrationOn() && state.page !== 'orchestration';
   const dot = $('#connection-dot');
   dot.classList.toggle('on', Boolean(state.health));
   dot.setAttribute('aria-label', state.health ? 'Conectado' : 'Sem conexão');
@@ -296,7 +313,7 @@ function render() {
   // A re-render keeps the keyboard on the field that caused it.
   const focused = document.activeElement;
   const field = $('#content').contains(focused) ? focused.dataset.field || focused.previousElementSibling?.dataset?.field : '';
-  $('#content').innerHTML = ({memory, orchestration, settings}[state.page])();
+  $('#content').innerHTML = ({memory, orchestration, settings, addons: () => addonsPage(state.addons, addonUi)}[state.page])();
   $('#content').classList.toggle('is-canvas', state.page === 'memory');
   enhanceSelects($('#content'));
   if (field) {
@@ -337,6 +354,7 @@ async function load() {
   }
   state.loaded = true;
   render();
+  void addonAction('addon-load');
   if (failures.length) notify(failures.length === endpoints.length ? 'Sem conexão com o FXMIND' : 'Alguns dados não carregaram: '+failures[0], true);
   await Promise.all(Object.keys(cliNames).map(loadModels));
   render();
@@ -392,6 +410,9 @@ function updateDraft(field, value) {
       const hidden = (m.hide ?? MOD_DEFAULTS.hide).split(',').filter(Boolean).filter(p => p !== parts[2]);
       m.hide = (value ? hidden : [...hidden, parts[2]]).join(',');
     } else m[parts[1]] = String(value);
+  } else if (parts[0] === 'addon') {
+    if (parts[1] === 'active') return void addonAction(value ? 'addon-on' : 'addon-off', parts[2]);
+    return addonField(state.addons, parts, value);
   } else if (parts[0] === 'scope') state.scope = value;
   syncSavebar();
 }
@@ -449,6 +470,7 @@ function go(page, push=true) {
 async function act(action, id) {
   if (action === 'save') return save();
   if (action === 'discard') return discard();
+  if (action.startsWith('addon-')) return addonAction(action, id);
   if (action === 'graph-fit') return memoryCanvas?.fit();
   if (action === 'graph-zoom-in') return memoryCanvas?.zoom(1.25);
   if (action === 'graph-zoom-out') return memoryCanvas?.zoom(.8);
@@ -471,7 +493,7 @@ async function act(action, id) {
   if (action === 'select-project') {
     try {
       await api('/projects/'+encodeURIComponent(id)+'/select','POST',{});
-      resetGraph(); state.graphProjectId = null; state.graphSearch = '';
+      resetGraph(); state.graphProjectId = null; state.graphSearch = ''; state.addons = addonState();
       await load();
     } catch (e) { notify(e.message, true); }
     return;
@@ -509,7 +531,11 @@ document.addEventListener('input', e => {
     return;
   }
   const field = e.target.dataset.field;
-  if (field && e.target.tagName === 'INPUT' && e.target.type !== 'checkbox') updateDraft(field, e.target.value);
+  if (field && ['INPUT','TEXTAREA'].includes(e.target.tagName) && e.target.type !== 'checkbox') updateDraft(field, e.target.value);
+});
+document.addEventListener('submit', e => {
+  const action = e.target.dataset.submit;
+  if (action) { e.preventDefault(); void act(action); }
 });
 document.addEventListener('keydown', e => {
   if (e.target.id === 'memory-graph-search' && e.key === 'Enter') return void memoryCanvas?.selectMatch();

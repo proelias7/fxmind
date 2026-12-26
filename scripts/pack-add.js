@@ -316,6 +316,8 @@ async function runPackRemove(argv) {
 
 module.exports = {
   parseSource,
+  fetchSource,
+  listFiles,
   validatePack,
   addPack,
   removePack,

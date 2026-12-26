@@ -37,35 +37,25 @@ If **`.fxmind/reference.md`** exists at project root → read for project-specif
 2. Read **`fxmanifest.lua`** — enumerate **all** script paths
 3. Read **every** `server/**/*.lua`, `client/**/*.lua`, `shared/**/*.lua`, and NUI scripts listed in the manifest
 4. Do **not** stop at the file the user mentioned unless they explicitly scoped to that file only
-5. Grep for high-risk patterns (**all** client-callable surfaces, not only net events):
+5. **Run the scanner**: MCP `fxmind_fivem_audit_scan` with the resource (or `fxmind audit scan <resource>`). It lists every client-callable endpoint (events, each `Tunnel.bindInterface` function, callbacks, commands) with permission, cooldown, database use and the parameters not checked, and the risky patterns (`-1` broadcasts, loops that never rest, keys the player can read, hidden code, NUI N-a/N-c/N-d). It follows helper functions inside the resource. No target given: call it without a resource and audit the first ones of the ranking.
+
+   - Its endpoint table **is** the inventory for Pass 2b and Pass 4. Do not grep for endpoints again.
+   - Each row is a signal. **Read the cited lines** and report it as confirmed or discarded with the reason; a check done in another resource (an export) is not seen by the script.
+   - Read the rows without a signal too when they give value, change data or are admin actions: business rules (price, ownership, amounts) only a reader can judge.
+   - Files it reports as not readable or not in the manifest go to the report as not audited.
+
+6. Grep what the scanner does not cover:
 
 ```text
-RegisterNetEvent / RegisterServerEvent / AddEventHandler
-Tunnel.bindInterface              → then enumerate EACH func.* as an endpoint
-RegisterNUICallback
-TriggerServerEvent / TriggerClientEvent
-exports["cerberus"]
-SafeEvent / SetCooldown
-SendFullSync / SendDeltaSync
-exports["cacheaside"]
-while true do Wait(0)
-TriggerEvent(  (same-environment abuse)
+SendFullSync / SendDeltaSync | exports["cacheaside"]
 build.*ListItem|build.*Item.*TriggerClientEvent
-Sanitize.*Cache|ChunkTable|CHUNK_SIZE|Load.*Player
+Sanitize.*Cache|ChunkTable|CHUNK_SIZE|Load.*Player|Load.*Cache\(
 Get.*SummaryList|Get.*List\(
-Load.*Cache\(
-json\.decode
-MySQL / oxmysql / exports.oxmysql
+TriggerEvent(  (same-environment abuse)
 ^[A-Z][A-Za-z0-9_]*\s*=  (top-level globals — verify cross-file use)
-TriggerClientEvent\(-1
-SendFullSync|SendDeltaSync
-RegisterNetEvent\("manager:|RegisterNetEvent\("admin:
-CanUse.*Manager|CanManage|hasGroup|hasPermission|SafeEvent
 playerConnect|playerJoining|playerSpawned
 loop calling func.* / ServerCallback / TriggerServerEvent per item  (N+1, §1.4)
-entryFileNames|assetFileNames|chunkFileNames   (Vite hash — Pass NUI N-a)
-fadeIn|fadeOut|rgba\(|oklch\(                  (CEF overlay — Pass NUI N-b..N-d)
-bg-opacity|--tw-bg-opacity                     (Tailwind alpha fill — N-b)
+rgba\(|bg-opacity|--tw-bg-opacity              (CEF overlay — Pass NUI N-b)
 ```
 
 **Audit gates.** Each pass ends with a chat marker before the next begins (same convention as task mode). Do not skip a marker; a missing marker = incomplete audit.
@@ -74,7 +64,7 @@ bg-opacity|--tw-bg-opacity                     (Tailwind alpha fill — N-b)
 🛑 AUDIT PASS <id> COMPLETE — <one-line result>
 ```
 
-6. **Pass 2 — View cache matrix (§2.4)** — mandatory; document every row **V-a through V-j** as found or N/A:
+7. **Pass 2 — View cache matrix (§2.4)** — mandatory; document every row **V-a through V-j** as found or N/A:
 
    a. Grep **every** `build*`, `Sanitize*`, `Get*List`, `Get*Summary*`, `Load*Player`, `Load*Cache`, `ChunkTable`.
    b. For **each** caller: read enclosing handler name; record `file:line` + symbol.
@@ -83,11 +73,11 @@ bg-opacity|--tw-bg-opacity                     (Tailwind alpha fill — N-b)
 
    → `🛑 AUDIT PASS 2 COMPLETE — view-cache: <N> found`
 
-7. **Pass 2b — Endpoint flow (§2.4 Pass 2b)** — mandatory; inventory **every** client-callable endpoint (net events **and** each `Tunnel.bindInterface` `func.*` **and** NUI→server chains); check E-a…E-g (DB / `-1` amp / full reload / SafeEvent / StateBag / **E-f response KB** / **E-g N+1**).
+8. **Pass 2b — Endpoint flow (§2.4 Pass 2b)** — mandatory; take **every** endpoint of the scan (plus NUI→server chains); check E-a…E-g (DB / `-1` amp / full reload / SafeEvent / StateBag / **E-f response KB** / **E-g N+1**).
 
    → `🛑 AUDIT PASS 2b COMPLETE — endpoints: <N>, flagged: <M>`
 
-8. **Broadcast matrix (§1.6.1)** — grep every `TriggerClientEvent(-1, ...)` and large sync path:
+9. **Broadcast matrix (§1.6.1)** — every `-1` send of the scan and large sync path:
 
    a. Record event name, target, estimated payload size.
    b. **`manager:*` / admin / panel events to `-1`** → **Critical** (admin leak).
@@ -97,27 +87,25 @@ bg-opacity|--tw-bg-opacity                     (Tailwind alpha fill — N-b)
 
    → `🛑 AUDIT PASS BROADCAST COMPLETE — -1 sends: <N>`
 
-9. **Response-size estimate (§1.6 / E-f)** — for every **read** endpoint (Tunnel return / `TriggerClientEvent` reply), estimate response KB from the SELECT/payload shape. `LONGTEXT`/base64 list = heavy. Thresholds: > ~8 KB flag (Medium), > ~64 KB **High**. Evidence example: cerberus logging `OUT:<resource>:tunnel_res 290.39 KB`.
+10. **Response-size estimate (§1.6 / E-f)** — for every **read** endpoint (Tunnel return / `TriggerClientEvent` reply), estimate response KB from the SELECT/payload shape. `LONGTEXT`/base64 list = heavy. Thresholds: > ~8 KB flag (Medium), > ~64 KB **High**. Evidence example: cerberus logging `OUT:<resource>:tunnel_res 290.39 KB`.
 
    → `🛑 AUDIT PASS PAYLOAD COMPLETE — oversized: <N>`
 
-10. **Pass NUI — CEF overlay & Vite cache (§2.4 Pass NUI)** — **mandatory** when `fxmanifest` has `ui_page` or NUI paths in `files`; otherwise N/A for all rows. Read `fivem-react-nui/ui-guide.md` §2 + §6.
+11. **Pass NUI — CEF overlay & Vite cache (§2.4 Pass NUI)** — **mandatory** when `fxmanifest` has `ui_page` or NUI paths in `files`; otherwise N/A for all rows. Read `fivem-react-nui/ui-guide.md` §2 + §6.
 
-   a. Grep `vite.config.ts` for `entryFileNames` / `assetFileNames` **without** `[hash]` (N-a).
+   a. N-a, N-c and N-d come from the scan: open the files it cites.
    b. Grep NUI CSS/TSX for `rgba(` on overlay/shell/popup fill; Tailwind `bg-*/[0-9]`, `bg-opacity`, `--tw-bg-opacity` on rounded panel (N-b).
-   c. Grep `fadeIn`, `fadeOut`, `.fade(` in NUI JS (N-c).
-   d. Grep `oklch(` in CSS/build (N-d).
-   e. **Diagnosis:** if N-a clean but background still missing for some players → N-b/N-c, not cache.
+   c. **Diagnosis:** if N-a clean but background still missing for some players → N-b/N-c, not cache.
 
    → `🛑 AUDIT PASS NUI COMPLETE — matrix: N-a..N-d (<found count> hits)`
 
-11. **Globals pass (§3.6 Pass 3)** — build **Globals table** for every top-level global in server scope, then client scope.
+12. **Globals pass (§3.6 Pass 3)** — build **Globals table** for every top-level global in server scope, then client scope.
 
-12. **Endpoint exposure pass (§5.1 Pass 4)** — build the **Client-callable endpoint matrix** (Endpoint | Type | Auth | Rate-limit | Validated | DB cost | Response KB | Fan-out | Severity). `manager:*`/`admin:*` are a **class** (no real permission = Critical), not a separate check.
+13. **Endpoint exposure pass (§5.1 Pass 4)** — build the **Client-callable endpoint matrix** (Endpoint | Type | Auth | Rate-limit | Validated | DB cost | Response KB | Fan-out | Severity). `manager:*`/`admin:*` are a **class** (no real permission = Critical), not a separate check.
 
     → `🛑 AUDIT PASS 4 COMPLETE — matrix rows: <N>`
 
-13. **Pass 6 + Pass 7 self-check** — complete §2.4 Pass 6 and **§2.5 quality gates** before writing report.
+14. **Pass 6 + Pass 7 self-check** — complete §2.4 Pass 6 and **§2.5 quality gates** before writing report.
 
 ## Step 3 — Evaluate (evidence required — Pass 1)
 

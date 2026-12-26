@@ -601,7 +601,7 @@ function inferLinks(learnedNodes) {
 const WEAK_LINK_TYPES = new Set(["same-symbol"]);
 const MIN_INFERRED_SCORE = 0.85;
 const MAX_ATOMIC_LINKS = 20000;
-const MEMORY_GROUPS = new Set(["memory-atom", "verified-atom", "learned"]);
+const MEMORY_GROUPS = new Set(["memory-atom", "learned"]);
 
 function isWeakAtomicLink(link) {
   const type = String(link.type || link.kind || "");

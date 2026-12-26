@@ -98,9 +98,8 @@ function buildPromptContext(root, rawPrompt, options = {}) {
   const result = options.queryResult || tools.queryGraph(root, prompt, {
     budget: options.budget || profile?.budget || DEFAULT_BUDGET,
     priority: profile?.priority,
-    dfs: Boolean(profile?.dfs),
-    // Never rebuild on the prompt path; ranking reads memory files directly.
-    rebuild: false,
+    // The prompt path reads only the memory folder: loading a large server's code index took over 2 s per prompt.
+    code: false,
   });
   if (!result.ok || !result.memories?.length) return leanContext;
   return [
@@ -121,11 +120,10 @@ async function buildPromptContextAsync(root, rawPrompt, options = {}) {
   const plan = await playbooks.planTaskAsync(root, prompt, { playbooks: options.playbooks });
   if (plan.playbook) return buildPromptContext(root, prompt, { ...options, plan });
   const tools = require("./fxmind-tools");
-  const queryResult = await tools.queryGraphAsync(root, prompt, {
+  const queryResult = tools.queryGraph(root, prompt, {
     budget: options.budget || plan.profile?.budget || DEFAULT_BUDGET,
     priority: plan.profile?.priority,
-    dfs: Boolean(plan.profile?.dfs),
-    rebuild: false,
+    code: false,
   });
   const preload = buildPromptContext(root, prompt, { ...options, plan, queryResult });
   const router = require("./lib/tool-router");
@@ -188,12 +186,14 @@ async function runHook(env = process.env, builders = {}) {
     return 0;
   }
   try {
-    const root = findProjectRoot(payload.cwd || env.CLAUDE_PROJECT_DIR || process.cwd());
+    const root = (payload.cwd && findProjectRoot(payload.cwd)) || findProjectRoot(env.CLAUDE_PROJECT_DIR || process.cwd());
     const options = { budget: preloadBudget(env) };
     const budgetMs = Number(env.FXMIND_HOOK_BUDGET_MS) > 0 ? Number(env.FXMIND_HOOK_BUDGET_MS) : HOOK_NETWORK_BUDGET_MS;
-    const context = await contextWithin(budgetMs,
+    const preload = await contextWithin(budgetMs,
       builders.asyncBuild || (() => buildPromptContextAsync(root, payload.prompt, options)),
       builders.syncBuild || (() => buildPromptContext(root, payload.prompt, options)));
+    const learn = root && !shouldSkipPrompt(typedPrompt(payload.prompt)) ? require("./lib/learning").promptReminder(root) : "";
+    const context = [preload, learn].filter(Boolean).join("\n\n");
     if (context) {
       process.stdout.write(
         JSON.stringify({
@@ -201,6 +201,7 @@ async function runHook(env = process.env, builders = {}) {
         }),
       );
     }
+    if (root) require("./dream").dreamInBackground(root);
   } catch {
     // Fail-open: a broken memory must never block the user's prompt.
   }

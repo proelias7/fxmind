@@ -343,4 +343,4 @@ function runHealthCli(argv = []) {
   return result.ok ? 0 : 1;
 }
 
-module.exports = { runHealth, formatHealth, runHealthCli, relocate, fileIndex };
+module.exports = { runHealth, formatHealth, runHealthCli, relocate, fileIndex, checkMemories };

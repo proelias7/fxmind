@@ -38,6 +38,8 @@ const FIELDS = {
   appearance: one("auto", "dark", "light"),
   language: one("en", "pt-BR"),
   projectSetup: one("ask", "auto", "off"),
+  learnRules: one("auto", "ask"),
+  dream: one("on", "script", "off"),
 };
 
 const homeDir = (home) => home || process.env.USERPROFILE || process.env.HOME || os.homedir();

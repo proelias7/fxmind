@@ -6,22 +6,21 @@ Interface de gerenciamento do FXMIND. **Não inclui chat**: as conversas continu
 
 A dashboard tem fonte versionada neste repositório, em `web/dashboard/`:
 
-- `index.html`: barra superior (projeto e três destinos) e a barra única de salvar;
+- `index.html`: barra superior (projeto e destinos) e a barra única de salvar;
 - `dashboard.js`: telas, integração com as APIs locais e rascunhos das configurações;
 - `memory-graph.js`: Canvas interativo das memórias;
 - `orchestration-canvas.js`: mapa de roteamento da orquestração;
 - `controls.js`: seletor acessível usado no lugar do `<select>` nativo;
 - `design-system.css`: tokens e controles; `dashboard.css`: layout.
 
-`web/dist/` é gerado por `npm run build:web` e incluído no pacote npm. O antigo bundle React de chat foi removido.
+Não há etapa de build: o painel serve estes arquivos como estão.
+
+- `addons.js`: tela de addons.
 
 ## Execução
 
 ```bash
-npm run build:web
 fxmind painel
-# ou para desenvolver sem Vite:
-npm run dev
 ```
 
 Abre `http://localhost:3847/` direto no Canvas de memórias do projeto ativo.
@@ -29,7 +28,8 @@ Abre `http://localhost:3847/` direto no Canvas de memórias do projeto ativo.
 ## Telas
 
 - **Memórias** (`/`): o Canvas ocupa a tela inteira. Busca e o modo (memórias ou fragmentos) flutuam sobre ele; os detalhes de um nó só aparecem quando ele é selecionado.
-- **Orquestração** (`/orchestration`): o mapa é o editor. Selecione um agente ou o roteador para editar no painel ao lado.
+- **Addons** (`/addons`): ver, adicionar, preencher chaves, testar, remover e criar com um prompt. Cada ação vale na hora.
+- **Orquestração** (`/orchestration`, só com o addon ligado): o mapa é o editor. Selecione um agente ou o roteador para editar no painel ao lado.
 - **Configurações** (`/settings`): agente, revisão, subagentes e provedores em uma página só.
 
 Não há botão de salvar por seção: qualquer alteração pendente mostra a barra **Salvar / Descartar**. As rotas do layout anterior (`/overview`, `/agents`, `/subagents`, `/providers`, `/projects`) continuam abrindo a tela correspondente.
@@ -44,7 +44,7 @@ A fonte de verdade continua sendo o FXMIND, sem duplicar ajustes no navegador:
 
 O plugin Claude mantém apenas suas preferências de chat, com um link **Painel** para a dashboard local.
 
-A dashboard é servida apenas no loopback, pela aplicação FXMIND. Não exponha essa API diretamente na internet sem autenticação e proteção apropriadas.
+A dashboard é servida apenas no loopback, e a API só responde à própria dashboard (outros sites abertos no navegador recebem 403). Não exponha essa API diretamente na internet sem autenticação e proteção apropriadas.
 
 ## Design system
 

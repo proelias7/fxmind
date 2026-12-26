@@ -17,18 +17,19 @@ const panelTaskGit = require("./lib/panel-task-git");
 const panelProjectGit = require("./lib/panel-project-git");
 const panelTrello = require("./lib/panel-trello");
 const panelPortspace = require("./lib/panel-portspace");
-const panelBuild = require("./lib/panel-build");
 const panelSubagents = require("./lib/panel-subagents");
 const panelProviders = require("./lib/panel-providers");
 const panelOrchestration = require("./lib/panel-orchestration");
 const panelModSettings = require("./lib/panel-mod-settings");
 const orchestrationBroker = require("./lib/orchestration-client");
+const panelAddons = require("./lib/panel-addons");
+const addons = require("./addons");
 
 let workspaceRoot = panel.bindWorkspaceRoot(process.env.FXMIND_TARGET || process.cwd(), { exact: true });
 let workspaceIsExplicit = true;
 
 const PACKAGE_ROOT = path.join(__dirname, "..");
-const WEB_DIST = path.join(PACKAGE_ROOT, "web", "dist");
+const WEB_ROOT = path.join(PACKAGE_ROOT, "web", "dashboard");
 const DEFAULT_PORT = 3847;
 let apiOnlyMode = false;
 
@@ -96,14 +97,6 @@ Options:
   --path <p>   Rota inicial (padrão /)
   --cwd <dir>  Projeto inicial (padrão: .fxmind mais próximo do cwd)
   -h, --help   Ajuda
-
-Dev (monorepo, UI via Vite):
-  fxmind serve --api-only
-  npm run dev
-
-The build is generated automatically during install/update.
-Manual rebuild (workspace):
-  npm run build:web
 `);
 }
 
@@ -899,6 +892,25 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (req.method === "POST" && pathname === "/api/addons/prompt") {
+    try {
+      const body = await readBody(req);
+      return sendJson(res, 200, { ok: true, prompt: addons.creationPrompt({ name: String(body.name || ""), goal: String(body.goal || ""), mcp: body.mcp === true }) });
+    } catch {
+      return sendJson(res, 400, { error: "invalid JSON body" });
+    }
+  }
+
+  const addonsMatch = pathname.match(/^\/api\/projects\/([^/]+)\/addons(?:\/([a-z0-9-]+)(?:\/(test))?)?$/);
+  if (addonsMatch) {
+    const resolved = panel.resolveProjectRoot(addonsMatch[1], workspaceRoot, { exact: workspaceIsExplicit });
+    if (!resolved.ok) return sendJson(res, resolved.status || 400, { error: resolved.error });
+    let body;
+    try { body = await readBody(req); } catch { return sendJson(res, 400, { error: "invalid JSON body" }); }
+    const result = await panelAddons.handle(resolved.root, req.method, addonsMatch[2], addonsMatch[3], body);
+    return sendJson(res, result.status, result.body);
+  }
+
   const skillsInstallMatch = pathname.match(/^\/api\/projects\/([^/]+)\/skills\/install$/);
   if (skillsInstallMatch && req.method === "POST") {
     try {
@@ -1223,8 +1235,8 @@ function serveStatic(req, res, url) {
     return;
   }
 
-  const filePath = path.join(WEB_DIST, rel);
-  if (!filePath.startsWith(WEB_DIST)) {
+  const filePath = path.join(WEB_ROOT, rel);
+  if (!filePath.startsWith(WEB_ROOT)) {
     res.writeHead(403);
     res.end("Forbidden");
     return;
@@ -1232,7 +1244,7 @@ function serveStatic(req, res, url) {
 
   let target = filePath;
   if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
-    target = path.join(WEB_DIST, "index.html");
+    target = path.join(WEB_ROOT, "index.html");
   }
 
   if (!fs.existsSync(target)) {
@@ -1277,8 +1289,8 @@ function computeBuildId() {
   try { version = JSON.parse(fs.readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8")).version; } catch {}
   const parts = [version];
   try {
-    for (const name of fs.readdirSync(WEB_DIST).sort()) {
-      const stat = fs.statSync(path.join(WEB_DIST, name));
+    for (const name of fs.readdirSync(WEB_ROOT).sort()) {
+      const stat = fs.statSync(path.join(WEB_ROOT, name));
       parts.push(name + ":" + stat.size + ":" + Math.round(stat.mtimeMs));
     }
   } catch {}
@@ -1325,6 +1337,20 @@ async function resolvePanelPort(port) {
   return { port, reuse: true };
 }
 
+/**
+ * The API runs programs on this machine, so only the panel itself may use it: another site open in the browser can send
+ * requests to 127.0.0.1 (its Origin gives it away) or point its own name here (the Host does).
+ */
+function trustedRequest(req) {
+  const loopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host);
+  const host = String(req.headers.host || "");
+  if (!loopback(host)) return false;
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  const from = origin.replace(/^https?:\/\//i, "");
+  return from === host || (apiOnlyMode && loopback(from)); // the dev UI is served from another port
+}
+
 function createServer() {
   return http.createServer(async (req, res) => {
     const host = req.headers.host || "127.0.0.1";
@@ -1346,6 +1372,7 @@ function createServer() {
     }
 
     if (url.pathname.startsWith("/api/")) {
+      if (!trustedRequest(req)) return sendJson(res, 403, { error: "forbidden" });
       try {
         await handleApi(req, res, url);
       } catch (err) {
@@ -1396,21 +1423,6 @@ function runServeCli(argv = []) {
     if (apiOnlyMode) printServeHelp();
     else printHelp();
     return 0;
-  }
-
-  if (!apiOnlyMode && !fs.existsSync(path.join(WEB_DIST, "index.html"))) {
-    console.log("[Panel] web/dist missing; generating the build before startup...");
-    const result = panelBuild.buildPanel({
-      installDependencies: true,
-      strict: false,
-    });
-    if (!result.ok || !fs.existsSync(path.join(WEB_DIST, "index.html"))) {
-      console.error(
-        `[Panel] ${result.error || "web/dist was not generated"}. ` +
-          "Run the installer/update from the FXMIND workspace.",
-      );
-      return 1;
-    }
   }
 
   const openPath = options.path || "/";
@@ -1479,7 +1491,7 @@ module.exports = {
   runServeCli,
   buildPainelArgs,
   createServer,
-  WEB_DIST,
+  WEB_ROOT,
   DEFAULT_PORT,
   isPanelUp,
   panelStatus,
