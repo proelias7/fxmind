@@ -295,7 +295,7 @@
   .rv { opacity: 0; transform: translateY(32px); transition: opacity .8s ease, transform .8s cubic-bezier(.2,.7,.2,1); transition-delay: var(--d, 0s); }
   .rv.in { opacity: 1; transform: none; }
 
-  /* hero story: agents feed a brain, Jev decides, memories form, a query walks the graph */
+  /* hero story: agents feed a brain, Jev reads the request, memories form, a query walks the graph */
   .story-pin { position: sticky; top: 0; height: 100vh; height: 100svh; display: flex; align-items: center; overflow: hidden; }
   .story-pin::before { content: ""; position: absolute; z-index: -1; left: 50%; top: 50%; width: 1100px; height: 760px; transform: translate(-50%, -50%);
     background: radial-gradient(closest-side, rgba(126, 224, 180, 0.09), transparent 72%); }
@@ -406,7 +406,7 @@
     <div class="story-pin">
       <div class="wrap story-grid">
       <svg class="brain" id="brainSvg" viewBox="-110 -80 760 540" role="img" aria-labelledby="brainSvgTitle">
-        <title id="brainSvgTitle">Claude Code, Cursor, Codex, Gemini CLI, Copilot and OpenCode send signals into one brain. Jev AI decides what is worth saving, new memories form as connected neurons, and a question travels those connections to find the memory.</title>
+        <title id="brainSvgTitle">Claude Code, Cursor, Codex, Gemini CLI, Copilot and OpenCode send signals into one brain. Jev AI reads the request to set its task type and effort, new memories form as connected neurons, and a question travels those connections to find the memory.</title>
         <defs>
           <linearGradient id="gem" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#4285f4"/><stop offset=".55" stop-color="#9b72cb"/><stop offset="1" stop-color="#d96570"/></linearGradient>
           <radialGradient id="halo"><stop offset="0" stop-color="#7ee0b4" stop-opacity=".28"/><stop offset="1" stop-color="#7ee0b4" stop-opacity="0"/></radialGradient>
@@ -453,10 +453,10 @@
         <circle class="pkt" r="5" fill="#ff8fd6" data-path="jevB" data-a=".73 .8"/>
         <circle class="pkt" r="6" fill="#f2b45a" data-path="bnQuery" data-a=".74 .94"/>
         <g transform="translate(276 -52)"><g class="fade" data-a=".31 .35 .45 .5">
-          <rect class="jev-pill" width="144" height="30" rx="15"/><text class="jev-t" x="72" y="20">✓ worth saving</text>
+          <rect class="jev-pill" width="144" height="30" rx="15"/><text class="jev-t" x="72" y="20">✓ task type</text>
         </g></g>
         <g transform="translate(276 -52)"><g class="fade" data-a=".77 .8">
-          <rect class="jev-pill" width="144" height="30" rx="15"/><text class="jev-t" x="72" y="20">→ right memory</text>
+          <rect class="jev-pill" width="144" height="30" rx="15"/><text class="jev-t" x="72" y="20">→ right effort</text>
         </g></g>
         <g transform="translate(462 22)"><g class="fade card" id="bnCard" data-a=".64 .69">
           <path class="card-pin" d="M40 62L30 170"/>
@@ -505,7 +505,7 @@
         <ol class="steps">
           <li class="step hint on"><span>Scroll to see how it works</span><span class="arrow" aria-hidden="true">↓</span></li>
           <li class="step"><span class="step-n">01</span><h3>Learns from every agent.</h3><p>Claude Code, Cursor, Codex, Gemini CLI, Copilot and OpenCode share one memory.</p></li>
-          <li class="step"><span class="step-n">02</span><h3><span class="jevname">Jev AI</span> <span>decides what matters.</span></h3><p>Optional. Picks the memories, the tool and what is worth saving.</p></li>
+          <li class="step"><span class="step-n">02</span><h3><span class="jevname">Jev AI</span> <span>reads the request.</span></h3><p>Optional, with your own key. Finds the task type and sets the effort.</p></li>
           <li class="step"><span class="step-n">03</span><h3>Creates memories with evidence.</h3><p>Facts wired to the code: file, line and SHA-256.</p></li>
           <li class="step"><span class="step-n">04</span><h3>Queries the graph.</h3><p>Comes back with just the right snippet: 242 tokens instead of 1.3 million, in 73 ms.</p></li>
           <li class="step"><span class="step-n">05</span><h3>Fewer tokens, faster answers.</h3><p>5,400× fewer tokens and 10.8× faster searches.</p></li>

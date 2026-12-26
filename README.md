@@ -18,7 +18,7 @@ Your agents forget everything between chats, and each one learns the project fro
 - **Learns as you work** — each task saves the lesson it left, with the file and the line that proves it. Make the same correction twice and it becomes a rule of the skill. Once a day, a review keeps the memories in step with the code: scripts do nearly all of it, and a measured run used about 9 thousand Haiku tokens (US$ 0.002).
 - **Knowledge packs** — best practices for your stack: **Web** (React, Next.js, Vue, Node, APIs, databases, security, accessibility) and **FiveM** (vRP, QBCore, Qbox, ESX, NUI, plus [fxpilot](https://github.com/proelias7/fxpilot) to run the local server and test in the game). The right pack is picked automatically.
 - **Verified work** — every change goes through short gates and an independent reviewer before it is accepted.
-- **Decisions with Jev AI (optional)** — Jev helps choose the task type and the next tool. Off without your own key; it never sees your code or file paths. See [docs/jev-optional.md](docs/jev-optional.md).
+- **Decisions with Jev AI (optional)** — Jev finds the task type and sets the reasoning effort. Off without your own key; it never sees your code or file paths. See [docs/jev-optional.md](docs/jev-optional.md).
 - **Built for parallel agents** — agents claim the files they edit, so two agents don't overwrite each other.
 - **FiveM audit scanner** — a script lists every entry point a player can call, what protects it and what to check first, without spending tokens.
 - **Addons** — optional parts with their own skills and MCP servers, on per project. Orchestration (share a large task among agents) and Windows control come with fxmind; add others from a repository or have your agent write one.
