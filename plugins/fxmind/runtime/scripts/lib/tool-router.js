@@ -47,6 +47,10 @@ const SIGNALS = Object.freeze([
   ["playbook", /playbook|procedimento|receita/i],
 ]);
 
+// A request to change something starts in the code, even when it names a table or a log.
+const CHANGE = /(?:^|[^\p{L}])(?:implement|cri[ae]|adicion|add\b|refator|ajust|corrig|consert|arrum|mud[ae]|troc|salv|coloc|remov|fix\b|create\b|change\b)/iu;
+const GENERAL_IDS = new Set(["fxmind_query", "fxmind_search", "fxmind_read_file"]);
+
 function configForTools(options = {}) {
   const base = options.config || jevConfig(options.env, options.root);
   // Separate opt-in: enabling Jev task classification must not silently enable
@@ -75,6 +79,7 @@ function selectLocalTool(prompt, candidates, context = {}) {
   const raw = String(prompt || "").toLowerCase();
   const allowed = candidates.filter((item) => item.id !== "fxmind_read_file" || context.hasFileHit);
   if (!allowed.length) return { ok: true, tool: null, source: "local", confidence: "none", alternatives: [], reason: "no_eligible_tools" };
+  const specific = !CHANGE.test(raw) && allowed.some((item) => !GENERAL_IDS.has(item.id) && item.cues.some((term) => raw.includes(term)));
   const scores = allowed.map((item) => {
     let score = (item.id === "fxmind_query" ? 5 : item.id === "fxmind_search" ? 4 : 0);
     for (const term of item.cues) if (raw.includes(term)) score += term.includes(" ") ? 10 : 4;
@@ -85,7 +90,8 @@ function selectLocalTool(prompt, candidates, context = {}) {
     if (item.id === "fxmind_check_update" &&
         /(?:atuali(?:z|s)|update|vers[aã]o).{0,24}(?:fxmind|cli)|(?:fxmind|cli).{0,24}(?:atuali(?:z|s)|update|vers[aã]o)/.test(raw)) score += 18;
     if (context.memoriesPreloaded && item.id === "fxmind_query") score -= 20;
-    if (context.memoriesPreloaded && item.id === "fxmind_search") score += 5;
+    if (context.memoriesPreloaded && item.id === "fxmind_search" && !specific) score += 5;
+    if (specific && item.cues.some((term) => raw.includes(term)) && !GENERAL_IDS.has(item.id)) score += 6;
     if (context.searchAttempted && item.id === "fxmind_search") score -= 8;
     if (context.memoryQueryAttempted && item.id === "fxmind_query") score -= 9;
     if (context.hasFileHit && item.id === "fxmind_search") score -= 7;

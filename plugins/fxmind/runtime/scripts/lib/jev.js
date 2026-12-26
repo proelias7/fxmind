@@ -24,7 +24,9 @@ function jevConfig(env = process.env, root = PACKAGE_ROOT) {
     local = readProjectEnv(root, env);
     values = { ...user, ...local };
   } catch { local = env; user = {}; values = env; }
-  const enabled = /^(1|true|yes)$/i.test(String(values.FXMIND_JEV_ENABLED || ""));
+  // jev.env only ever holds a key given to fxmind for Jev, so the key alone turns it on; an explicit flag wins.
+  const flag = String(values.FXMIND_JEV_ENABLED || "").trim();
+  const enabled = flag ? /^(1|true|yes)$/i.test(flag) : Boolean(user.FXMIND_JEV_API_KEY || user.TYPESAFE_API_KEY);
   const toolRoutingEnabled = /^(1|true|yes)$/i.test(String(values.FXMIND_JEV_TOOL_ROUTING_ENABLED || ""));
   const apiKey = String(env.FXMIND_JEV_API_KEY || env.TYPESAFE_API_KEY
     || local.FXMIND_JEV_API_KEY || local.TYPESAFE_API_KEY
