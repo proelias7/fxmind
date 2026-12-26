@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>fxmind — shared memory for AI agents</title>
-<meta name="description" content="Multi-agent tools for Claude Code, Cursor, Codex, Gemini CLI, Copilot and OpenCode: shared memory, verified tasks and parallel work." />
+<meta name="description" content="Multi-agent tools for Claude Code, Cursor, Codex, Gemini CLI, Copilot and OpenCode: shared memory that learns as they work, verified tasks and optional addons." />
 <meta property="og:title" content="fxmind — shared memory for AI agents" />
 <meta property="og:description" content="Multi-agent tools for coding agents." />
 <meta property="og:image" content="https://proelias7.github.io/fxmind/assets/logo.png" />
@@ -46,7 +46,7 @@
   @media (max-width: 640px) { .nav .wrap { gap: 16px; } }
   .nav a { text-decoration: none; }
   .nav a:hover { color: var(--text); }
-  @media (max-width: 640px) { .nav .opt { display: none; } }
+  @media (max-width: 720px) { .nav .opt { display: none; } }
 
 
   /* hero: the brain story, scrubbed by scroll */
@@ -94,7 +94,7 @@
   .hnode circle { fill: #131821; stroke: rgba(255,255,255,.14); transition: fill .3s, stroke .3s; }
   .hnode text { fill: var(--muted); font-size: 15px; font-weight: 600; text-anchor: middle; transition: fill .3s; }
   .hnode .hn-count { font: 600 15px var(--mono); fill: var(--faint); }
-  .hnode.on circle { fill: rgba(126,224,180,.14); stroke: var(--mint); }
+  .hnode.on circle { fill: #1d2b2a; stroke: var(--mint); }
   .hnode.on text { fill: var(--text); } .hnode.on .hn-count { fill: var(--mint); }
 
   /* practices: a change rides the track through four gates */
@@ -113,6 +113,54 @@
   .pack.on { opacity: 1; border-top-color: var(--mint); }
   .pack h3 { margin: 0 0 10px; font-size: clamp(20px, 2vw, 26px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.1; }
   .pack p { margin: 0; color: var(--muted); font-size: 15.5px; }
+
+  /* recall: the 57 benchmark questions as neurons; a lit one got the right memory */
+  .say { margin: -24px 0 32px; max-width: 32em; color: var(--muted); }
+  .say.last { margin: 28px 0 0; font-size: 15.5px; }
+  .score { display: flex; align-items: baseline; gap: 14px; margin: 36px 0 0; font-size: clamp(56px, 7vw, 92px); font-weight: 800; letter-spacing: -.05em; line-height: 1; color: var(--mint); font-variant-numeric: tabular-nums; }
+  .score small { max-width: 20em; font-size: 17px; font-weight: 500; line-height: 1.3; letter-spacing: 0; color: var(--muted); }
+  .recall { display: block; width: 100%; height: auto; overflow: visible; }
+  .rq { fill: #131c20; stroke: rgba(255,255,255,.2); stroke-width: 1.4; transition: fill .35s, stroke .35s; transition-delay: calc(var(--i) * 22ms); }
+  .rq.hit { fill: var(--mint); stroke: var(--mint); }
+
+  /* upkeep: what keeps the memory true, and one daily review drawn as a list of changes */
+  .upkeep { display: grid; gap: 26px; margin: 0; }
+  .upkeep dt { font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.2; }
+  .upkeep dd { margin: 6px 0 0; max-width: 32em; color: var(--muted); font-size: 16px; }
+  .sheet { padding: 24px; border: 1px solid var(--line-2); border-radius: 18px; background: #0f1418; }
+  .sheet h3 { margin: 0; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+  .review ul { list-style: none; margin: 12px 0 0; padding: 0; }
+  .review li { padding: 16px 0; border-top: 1px solid var(--line); }
+  .review b { display: block; margin-bottom: 4px; font-size: 15px; }
+  .review code, .scan code { font-family: var(--mono); font-size: 13.5px; }
+  .review code { color: var(--muted); overflow-wrap: anywhere; }
+  .review .new { color: var(--mint); } .review del { opacity: .75; }
+  .review p { margin: 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+
+  /* audit: what the scanner prints for a small shop resource */
+  .scan { overflow-x: auto; }
+  .scan table { width: 100%; margin-top: 14px; border-collapse: collapse; font-size: 15px; }
+  .scan th { padding: 0 12px 10px 0; color: var(--muted); font-size: 14px; font-weight: 600; text-align: left; }
+  .scan td { padding: 13px 12px 13px 0; border-top: 1px solid var(--line); white-space: nowrap; }
+  .scan th:last-child, .scan td:last-child { padding-right: 0; }
+  .scan .no { color: #ff9aa6; } .scan .yes { color: var(--mint); } .scan .na { color: var(--muted); }
+  .scan .crit { font-weight: 700; color: #ff9aa6; } .scan .high { font-weight: 700; color: var(--amber); }
+
+  /* addons: real switches; turning one on lists the tools it brings */
+  .addons { margin: 0 0 32px; }
+  .addon { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 28px; align-items: center; padding: 24px 0; border-top: 1px solid var(--line-2); }
+  .addon:last-child { border-bottom: 1px solid var(--line-2); }
+  .addon h3, .addon p { grid-column: 1; }
+  .addon h3 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.02em; }
+  .addon p { margin: 0; max-width: 40em; color: var(--muted); font-size: 16px; }
+  .addon .switch { grid-column: 2; grid-row: 1 / span 2; }
+  .addon .tchips { grid-column: 1 / -1; min-height: 0; margin-top: 14px; }
+  .addon .tchips[hidden] { display: none; }
+  .switch { all: unset; cursor: pointer; position: relative; flex: none; width: 54px; height: 32px; border-radius: 999px; background: #2a3338; transition: background .2s; }
+  .switch::after { content: ""; position: absolute; top: 4px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--text); transition: transform .2s, background .2s; }
+  .switch[aria-checked="true"] { background: var(--mint); }
+  .switch[aria-checked="true"]::after { transform: translateX(22px); background: #08251a; }
+  .switch:focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
 
   /* external packs: files ride from a repository through the check into ~/.fxmind/packs, then into the project */
   .xp-st rect { fill: #131821; stroke: rgba(255,255,255,.14); stroke-width: 1.5; transition: stroke .3s, fill .3s; }
@@ -185,6 +233,9 @@
   @media (max-width: 760px) {
     .tools-grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
     .hub { max-width: 420px; margin: 0 auto; order: -1; }
+    .recall { max-width: 420px; margin: 0 auto; }
+    .sheet { padding: 20px 18px; }
+    .scan th:last-child, .scan td:last-child { display: none; } .scan table { font-size: 14px; } .scan code { font-size: 12.5px; }
     .packs { grid-template-columns: 1fr 1fr; gap: 28px 20px; }
     .mock { max-width: 480px; margin: 0 auto; }
     .stats { grid-template-columns: 1fr 1fr; gap: 32px 20px; margin-top: 48px; }
@@ -327,7 +378,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    html { scroll-behavior: auto; } .btn { transition: none; }
+    html { scroll-behavior: auto; } .btn, .rq, .switch, .switch::after { transition: none; }
     .hero h1, .hero .sub, .hero .ctas, .hero .steps, .brain, .hint .arrow { animation: none; }
     .neu.on .glow, .jev-node.on .glow { animation: none; }
     .scene, .scene.on .a, .scene.on .a-pick, .scene.on .a-knob, .scene.on .a-grow, .scene.on .a-pulse { animation: none; transition: none; }
@@ -342,8 +393,10 @@
   <nav class="wrap" aria-label="Main">
     <a class="brand" href="#brain" aria-label="fxmind"><img src="assets/logo.png" alt="" width="34" height="34" />fxmind</a>
     <a class="opt" href="#mod">Claude mod</a>
+    <a class="opt" href="#memory">Memory</a>
     <a class="opt" href="#tools">Tools</a>
     <a class="opt" href="#packs">Specialties</a>
+    <a class="opt" href="#addons">Addons</a>
     <a href="https://github.com/proelias7/fxmind">GitHub</a>
   </nav>
 </header>
@@ -604,19 +657,65 @@
     </div>
   </section>
 
+  <section class="sec" id="memory">
+    <div class="wrap tools-grid">
+      <div>
+        <h2>The right memory arrives with your message.</h2>
+        <p class="say">fxmind ranks what the project already knows and hands the best matches to the agent before it starts, in about 22 ms.</p>
+        <div class="tgroups" role="group" aria-label="Version" id="recallTabs">
+          <button type="button" aria-pressed="false" data-hits="29">Version 1.2</button>
+          <button type="button" aria-pressed="true" data-hits="50">Version 1.3</button>
+        </div>
+        <p class="score" aria-live="polite"><span id="recallHits">50</span><small>of 57 questions got the right memory</small></p>
+        <p class="say last">The same 57 questions about a real project, asked to both versions.</p>
+      </div>
+      <!-- each neuron is one question of the test -->
+      <svg class="recall" id="recall" viewBox="60 30 500 440" aria-hidden="true">
+        <path class="bn-stem" d="M344 350C352 390 348 420 340 452L368 452C372 420 374 388 374 354Z"/>
+        <path class="bn-outline" d="M168 318C110 304 74 252 84 196C92 140 138 92 200 80C236 54 298 44 344 56C392 44 452 64 482 104C522 126 546 172 536 218C548 262 524 304 486 314C470 340 432 352 398 344C372 362 330 360 306 340C268 356 212 346 168 318Z"/>
+        <path class="bn-outline" d="M402 344C446 344 482 362 470 392C458 418 412 420 388 402C372 390 376 350 402 344Z"/>
+        <circle class="rq" cx="296" cy="72" r="13"/><circle class="rq" cx="380" cy="72" r="13"/><circle class="rq" cx="191" cy="108" r="13"/><circle class="rq" cx="233" cy="108" r="13"/><circle class="rq" cx="275" cy="108" r="13"/><circle class="rq" cx="317" cy="108" r="13"/><circle class="rq" cx="359" cy="108" r="13"/><circle class="rq" cx="401" cy="108" r="13"/><circle class="rq" cx="443" cy="108" r="13"/><circle class="rq" cx="128" cy="145" r="13"/><circle class="rq" cx="170" cy="145" r="13"/><circle class="rq" cx="212" cy="145" r="13"/><circle class="rq" cx="254" cy="145" r="13"/><circle class="rq" cx="296" cy="145" r="13"/><circle class="rq" cx="338" cy="145" r="13"/><circle class="rq" cx="380" cy="145" r="13"/><circle class="rq" cx="422" cy="145" r="13"/><circle class="rq" cx="464" cy="145" r="13"/><circle class="rq" cx="107" cy="181" r="13"/><circle class="rq" cx="149" cy="181" r="13"/><circle class="rq" cx="191" cy="181" r="13"/><circle class="rq" cx="233" cy="181" r="13"/><circle class="rq" cx="275" cy="181" r="13"/><circle class="rq" cx="317" cy="181" r="13"/><circle class="rq" cx="359" cy="181" r="13"/><circle class="rq" cx="401" cy="181" r="13"/><circle class="rq" cx="443" cy="181" r="13"/><circle class="rq" cx="485" cy="181" r="13"/><circle class="rq" cx="128" cy="217" r="13"/><circle class="rq" cx="170" cy="217" r="13"/><circle class="rq" cx="212" cy="217" r="13"/><circle class="rq" cx="254" cy="217" r="13"/><circle class="rq" cx="296" cy="217" r="13"/><circle class="rq" cx="338" cy="217" r="13"/><circle class="rq" cx="380" cy="217" r="13"/><circle class="rq" cx="422" cy="217" r="13"/><circle class="rq" cx="464" cy="217" r="13"/><circle class="rq" cx="506" cy="217" r="13"/><circle class="rq" cx="149" cy="254" r="13"/><circle class="rq" cx="191" cy="254" r="13"/><circle class="rq" cx="233" cy="254" r="13"/><circle class="rq" cx="275" cy="254" r="13"/><circle class="rq" cx="317" cy="254" r="13"/><circle class="rq" cx="359" cy="254" r="13"/><circle class="rq" cx="401" cy="254" r="13"/><circle class="rq" cx="443" cy="254" r="13"/><circle class="rq" cx="485" cy="254" r="13"/><circle class="rq" cx="170" cy="290" r="13"/><circle class="rq" cx="212" cy="290" r="13"/><circle class="rq" cx="254" cy="290" r="13"/><circle class="rq" cx="296" cy="290" r="13"/><circle class="rq" cx="338" cy="290" r="13"/><circle class="rq" cx="380" cy="290" r="13"/><circle class="rq" cx="422" cy="290" r="13"/><circle class="rq" cx="464" cy="290" r="13"/><circle class="rq" cx="275" cy="327" r="13"/><circle class="rq" cx="359" cy="327" r="13"/>
+      </svg>
+    </div>
+  </section>
+
+  <section class="sec" id="upkeep">
+    <div class="wrap">
+      <h2>Memory that looks after itself.</h2>
+      <div class="tools-grid">
+        <dl class="upkeep">
+          <div><dt>Every task leaves its lesson</dt><dd>The cause, the trap or the rule is saved with its file and the exact line that proves it.</dd></div>
+          <div><dt>Correct it twice, it becomes a rule</dt><dd>The second time you make the same correction, it goes into the skill. You can ask to approve each one.</dd></div>
+          <div><dt>One review a day</dt><dd>Scripts keep memories in step with the code. A small model only sees what they cannot settle.</dd></div>
+          <div><dt>Ready in a fresh clone</dt><dd>Memories travel with git. Skills and modes come back when the session starts, in the cloud too.</dd></div>
+        </dl>
+        <div class="sheet review" role="group" aria-labelledby="reviewT">
+          <h3 id="reviewT">Example of a daily review</h3>
+          <ul>
+            <li><b>File moved, memory followed</b><code><del>src/auth.ts</del> <span class="new">src/auth/session.ts</span></code></li>
+            <li><b>Two memories said the same, now one</b><code>Only the owner can edit an order</code></li>
+            <li><b>Code deleted, memory archived</b><code><del>src/legacy-cart.ts</del></code></li>
+          </ul>
+          <p>A measured review used about 9 thousand Haiku tokens, US$ 0.002. When nothing changed, it uses none.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="tools">
     <div class="wrap tools-grid">
       <div>
-        <h2>56 tools for your agents.</h2>
+        <h2>63 tools for your agents.</h2>
         <div class="tgroups" role="group" aria-label="Tool groups">
           <button type="button" aria-pressed="true" data-tools="query search read_file graph list_memories validate_memories"><span>Memory</span></button>
           <button type="button" aria-pressed="false" data-tools="start_task record_gate independent_review gate_status playbook"><span>Verified work</span></button>
-          <button type="button" aria-pressed="false" data-tools="claim_paths release_paths session_status subagent_run"><span>Teamwork</span></button>
-          <button type="button" aria-pressed="false" data-tools="record_correction list_corrections drift_check"><span>Learning</span></button>
+          <button type="button" aria-pressed="false" data-tools="claim_paths release_paths session_status"><span>Teamwork</span></button>
+          <button type="button" aria-pressed="false" data-tools="learn record_correction list_corrections drift_check"><span>Learning</span></button>
           <button type="button" aria-pressed="false" data-tools="db_query db_schema db_sample db_explore"><span>Database</span></button>
-          <button type="button" aria-pressed="false" data-tools="view_screen click_screen type_text scroll_screen drag_screen hotkey press_key hover_screen double_click_screen window_info activate_window desktop_observe desktop_act inspect_background_ui execute_background_ui gui_sequence"><span>Desktop agent</span></button>
+          <button type="button" aria-pressed="false" data-tools="fivem_audit_scan fivem_status fivem_cmd fivem_console_tail fivem_nui_wire fivem_nui_dump"><span>FiveM</span></button>
         </div>
         <div class="tchips" id="toolChips" aria-live="polite"></div>
+        <p class="req">Tools a project cannot use stay hidden, so they take no context.</p>
       </div>
       <!-- hub: the agent calls fxmind, fxmind runs the selected group's tools -->
       <svg class="hub" id="toolHub" viewBox="0 0 520 440" aria-hidden="true">
@@ -629,7 +728,7 @@
     </div>
     <div class="wrap">
       <dl class="stats">
-        <div><dt>MCP tools</dt><dd>56</dd></div>
+        <div><dt>MCP tools</dt><dd>63</dd></div>
         <div><dt>Skills</dt><dd>8</dd></div>
         <div><dt>Pre-installed packs</dt><dd>2</dd></div>
         <div><dt>Best-practice pillars</dt><dd>4</dd></div>
@@ -665,6 +764,28 @@
     </div>
   </section>
 
+  <section class="sec" id="audit">
+    <div class="wrap tools-grid">
+      <div>
+        <h2>A FiveM audit that starts from a map.</h2>
+        <p class="say">A script reads the Lua and lists every entry point a player can call, what protects it and what to check first. Over 200 resources take about 4 seconds and no tokens. The agent then confirms each signal in the code.</p>
+        <div class="xp-foot"><code>/fxmind audit &lt;folder&gt;</code><code>fxmind audit scan --all</code></div>
+      </div>
+      <div class="sheet scan" tabindex="0" role="region" aria-label="Example scan">
+        <h3>Example scan of a shop</h3>
+        <table>
+          <thead><tr><th>Event</th><th>Check</th><th>Permission</th><th>Cooldown</th><th>Database</th></tr></thead>
+          <tbody>
+            <tr><td><code>shop:sell</code></td><td class="crit">Critical</td><td class="no">No</td><td class="no">No</td><td class="na">None</td></tr>
+            <tr><td><code>shop:rename</code></td><td class="high">High</td><td class="no">No</td><td class="no">No</td><td class="na">Write</td></tr>
+            <tr><td><code>shop:restock</code></td><td class="high">High</td><td class="yes">Yes</td><td class="no">No</td><td class="na">Write</td></tr>
+            <tr><td><code>shop:open</code></td><td class="yes">OK</td><td class="no">No</td><td class="yes">Yes</td><td class="na">Read</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section class="sec" id="ext">
     <div class="wrap">
       <h2>Packs from any repository.</h2>
@@ -695,6 +816,34 @@
       <div class="xp-foot">
         <code>fxmind pack add owner/repo</code><code>fxmind --pack &lt;id&gt; -y</code><code>/fxmind pack add</code>
         <a href="https://github.com/proelias7/fxmind/blob/main/docs/packs.md">Write a pack →</a>
+      </div>
+    </div>
+  </section>
+  <section class="sec" id="addons">
+    <div class="wrap">
+      <h2>Addons, one switch per project.</h2>
+      <p class="say">An addon brings its own skills, MCP servers or both. Turn it off and its tools leave the agent's context.</p>
+      <div class="addons">
+        <div class="addon">
+          <h3 id="adOrch">Orchestration</h3>
+          <p>Splits a large task and shares it among the agents you have installed.</p>
+          <button class="switch" type="button" role="switch" aria-checked="true" aria-labelledby="adOrch"></button>
+          <div class="tchips" data-tools="orchestrate subagent_run orchestration_status orchestration_control orchestration_config"></div>
+        </div>
+        <div class="addon">
+          <h3 id="adDesk">Windows control</h3>
+          <p>Lets the agent see the screen and use Windows programs.</p>
+          <button class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="adDesk"></button>
+          <div class="tchips" data-tools="view_screen click_screen type_text scroll_screen drag_screen hotkey press_key hover_screen double_click_screen window_info activate_window desktop_observe desktop_act inspect_background_ui execute_background_ui gui_sequence" hidden></div>
+        </div>
+        <div class="addon">
+          <h3>Your own</h3>
+          <p>Describe what it should do and your agent writes it, or add one from a repository. The panel shows what it runs before installing.</p>
+        </div>
+      </div>
+      <div class="xp-foot">
+        <code>/fxmind addon new &lt;what it should do&gt;</code><code>fxmind addon add owner/repo</code>
+        <a href="https://github.com/proelias7/fxmind/blob/main/docs/reference.md#addons">Addon reference</a>
       </div>
     </div>
   </section>
@@ -770,7 +919,7 @@
     const io = new IntersectionObserver((entries) => entries.forEach((e) => {
       if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); }
     }), { threshold: 0.15, rootMargin: "0px 0px -8% 0px" });
-    document.querySelectorAll(".sec h2, .tgroups, .hub, .stats, .pipe, .mock, .xp-foot").forEach((el) => {
+    document.querySelectorAll(".sec h2, .tgroups, .hub, .stats, .pipe, .mock, .xp-foot, .sheet").forEach((el) => {
       el.classList.add("rv");
       el.style.setProperty("--d", `${([...el.parentElement.children].indexOf(el) % 6) * 80}ms`);
       io.observe(el);
@@ -813,6 +962,37 @@
   groups.forEach((b, i) => b.addEventListener("click", () => select(i, true)));
   select(0);
   if (!rm) setInterval(() => { if (!paused && !document.hidden) select((current + 1) % groups.length); }, 2800);
+
+  // Recall: the same questions on both versions. The first time it shows, the old score grows into the new one.
+  const rTabs = [...document.querySelectorAll("#recallTabs button")], rHits = document.getElementById("recallHits");
+  // A fixed shuffle, so the lit neurons spread over the brain instead of filling it row by row.
+  const rDots = [...document.querySelectorAll("#recall .rq")].map((d, i) => [d, (i * 23) % 57]);
+  const setRecall = (hits) => {
+    rTabs.forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.hits) === hits)));
+    rDots.forEach(([d, order]) => { d.style.setProperty("--i", order % 29); d.classList.toggle("hit", order < hits); });
+    rHits.textContent = hits;
+  };
+  let rTimer = 0;
+  rTabs.forEach((b) => b.addEventListener("click", () => { clearTimeout(rTimer); setRecall(Number(b.dataset.hits)); }));
+  setRecall(50);
+  if (!rm && "IntersectionObserver" in window) {
+    setRecall(29);
+    const ro = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      ro.disconnect(); rTimer = setTimeout(() => setRecall(50), 1100);
+    }, { threshold: 0.4 });
+    ro.observe(document.getElementById("recall"));
+  }
+
+  // Addon switches: on lists the tools the addon brings.
+  document.querySelectorAll(".addon .switch").forEach((sw) => {
+    const list = sw.parentElement.querySelector(".tchips");
+    list.innerHTML = list.dataset.tools.split(" ").map((t, k) => `<code style="--i:${k}">${t}</code>`).join("");
+    sw.addEventListener("click", () => {
+      const on = sw.getAttribute("aria-checked") !== "true";
+      sw.setAttribute("aria-checked", String(on)); list.hidden = !on;
+    });
+  });
 
   // Practices pipeline: a change rides the track and lights each gate as it passes.
   const pipe = document.getElementById("pipe"), pipeCard = pipe.querySelector("#pipeCard"), fill = pipe.querySelector("#pipeFill");
