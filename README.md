@@ -14,11 +14,14 @@ Cursor · Claude Code · Codex · Gemini CLI · OpenCode · Copilot</p>
 
 Your agents forget everything between chats, and each one learns the project from scratch. **fxmind** gives them one memory that lives in your repo, plus expert skills for your stack and a quality checklist they must pass before saying "done".
 
-- **Shared memory** — facts learned by any agent are saved in `.fxmind/memory/`, committed with your code and reused by every agent and teammate.
+- **Shared memory** — facts learned by any agent are saved in `.fxmind/memory/`, committed with your code and reused by every agent and teammate. The ones that fit your message reach the agent before it starts: in a test with 57 questions about a real project, the right memory arrived in 50.
+- **Learns as you work** — each task saves the lesson it left, with the file and the line that proves it. Make the same correction twice and it becomes a rule of the skill. Once a day, a review keeps the memories in step with the code: scripts do nearly all of it, and a measured run used about 9 thousand Haiku tokens (US$ 0.002).
 - **Knowledge packs** — best practices for your stack: **Web** (React, Next.js, Vue, Node, APIs, databases, security, accessibility) and **FiveM** (vRP, QBCore, Qbox, ESX, NUI, plus [fxpilot](https://github.com/proelias7/fxpilot) to run the local server and test in the game). The right pack is picked automatically.
 - **Verified work** — every change goes through short gates and an independent reviewer before it is accepted.
 - **Decisions with Jev AI (optional)** — Jev helps choose the task type and the next tool. Off by default; it never sees your code or file paths. See [docs/jev-optional.md](docs/jev-optional.md).
 - **Built for parallel agents** — agents claim the files they edit, so two agents don't overwrite each other.
+- **FiveM audit scanner** — a script lists every entry point a player can call, what protects it and what to check first, without spending tokens.
+- **Addons** — optional parts with their own skills and MCP servers, on per project. Orchestration (share a large task among agents) and Windows control come with fxmind; add others from a repository or have your agent write one.
 
 ## Install
 
@@ -53,7 +56,7 @@ With the CLI installed globally, use `fxmind init` and `fxmind jev`. The key sta
 
 **Claude Code plugin = one install** — the plugin carries the MCP server, the `fxmind` CLI and the hooks; no `npm i -g` and no `.mcp.json` entry needed. In Claude Projects / cloud sessions, just install it on your account at [claude.ai/customize/plugins](https://claude.ai/customize/plugins) (marketplace `proelias7/fxmind`); no setup script.
 
-The repository needs `.fxmind/` committed. Details in [docs/plugin.md](docs/plugin.md#claude-projects-and-cloud-sessions).
+The repository needs `.fxmind/` committed; in a fresh clone, the skills and modes come back when the session starts. Details in [docs/plugin.md](docs/plugin.md#claude-projects-and-cloud-sessions).
 
 ## Update
 
@@ -72,7 +75,8 @@ Talk to your agent normally. A few commands help:
 | `/fxmind init` | Read the main modules, learn verified facts and map the project |
 | `/fxmind learn <topic>` | Save what the agent verified about a part of the project |
 | `/fxmind create <feature>` | Design a new feature, approve it, then build it |
-| `/fxmind audit <folder>` | Security and performance report |
+| `/fxmind audit <folder>` | Security and performance report; in FiveM it starts from the scanner |
+| `/fxmind addon new <what it should do>` | Write an addon with its own skills and tools |
 
 Codex uses `$fxmind`, Gemini uses `/fxmind:learn`.
 
