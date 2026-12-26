@@ -21,14 +21,11 @@ const runtime = require("./runtime");
 
 const EVENTS = new Set(["prompt", "pre", "post"]);
 
-function findProjectRoot(start) {
-  let dir = path.resolve(start || process.cwd());
-  for (;;) {
-    if (fs.existsSync(path.join(dir, ".fxmind"))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
+const { projectAbove, findProject } = require("../runtime/scripts/lib/plugin-project");
+
+/** The project of the session: where it is working now, else the folder it was opened in (or the only clone in it). */
+function findProjectRoot(opened, cwd) {
+  return (cwd && projectAbove(cwd)) || findProject(opened || cwd || process.cwd());
 }
 
 function settingsHasFxmindHooks(file) {
@@ -76,14 +73,21 @@ function main(argv = process.argv.slice(2), env = process.env) {
   const event = argv[0];
   if (event === "setup") {
     try { exposeCli(env); } catch { /* fail-open */ }
-    runtime.ensureRuntime({ env, waitMs: 240000 });
+    const dir = runtime.ensureRuntime({ env, waitMs: 240000 });
+    const root = dir && findProjectRoot(env.CLAUDE_PROJECT_DIR);
+    // A fresh clone (cloud session, new worktree) has the memories but not the skills, which git does not carry.
+    if (root && !fs.existsSync(path.join(root, ".fxmind", "packs.json"))) {
+      spawnSync(process.execPath, [path.join(dir, "scripts", "install.js"), "restore", "--quiet", "--target", root], {
+        cwd: root, stdio: "ignore", timeout: 100000, windowsHide: true, env: runtime.runtimeEnv(dir, env),
+      });
+    }
     return;
   }
   if (!EVENTS.has(event) || (env.FXMIND_PRELOAD === "0" && event === "prompt")) return;
   const raw = fs.readFileSync(0, "utf8");
   let input = {};
   try { input = raw ? JSON.parse(raw) : {}; } catch { return; }
-  const root = findProjectRoot(env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd());
+  const root = findProjectRoot(env.CLAUDE_PROJECT_DIR, input.cwd);
   if (!root || hasOwnHooks(root, env)) return;
   // Never install from a hook with a short timeout: SessionStart (setup) does that.
   const dir = runtime.ensureRuntime({ env, install: false });

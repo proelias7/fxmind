@@ -46,16 +46,12 @@ Several agents (IDE tabs, CLIs, panel threads, subagents, teammates) may work on
 
 - Keep your `sessionId` for the whole task; never reuse another agent's session.
 - After Gate B, call `fxmind_claim_paths` for the files you will edit. If a path is claimed by another active session, do not edit it: pick other work, wait, or tell the user. `fxmind_session_status` lists active sessions and claims; `fxmind_release_paths` frees paths you no longer need (Gate C releases all).
-- Delegated subagents (`fxmind_subagent_run`) work inside your claimed scope and report back; you record the gates.
+- Delegated subagents work inside your claimed scope and report back; you record the gates.
 - Memory is shared: query before you learn, extend or correct an existing fact instead of creating a near-duplicate, and never delete another agent's memory without evidence that it is wrong.
 
-## Agent orchestration
+## Addons
 
-Use `fxmind_orchestrate` when a task decomposes cleanly into 2+ scoped subtasks (e.g., parallel codebase exploration, independent file changes, or multi-stage `explore` → `implement` → `review`/`test` pipelines across configured CLI providers). Execute directly instead of orchestrating for small, single-file, or tightly coupled edits where coordination overhead exceeds the gain.
-
-- **DAG dependencies (`dependsOn`):** Assign short stable `id`s (e.g. `"st_explore"`, `"st_impl"`, `"st_test"`) and declare `dependsOn` whenever a subtask needs findings or edits from an earlier step; the engine passes upstream outputs automatically.
-- **File lease safety (`fxmind_claim_paths`):** Claim all target files after Gate B before dispatching write subtasks. Subtasks running in parallel (`dependsOn: []`) MUST edit disjoint file sets — if two subtasks touch the same file, chain them via `dependsOn` so they never race. Mark read-only subtasks (`explore`, `review`, `query`) with `readOnly: true`.
-- **Control & settings:** If `mode` is `"confirm"` (`awaiting_approval: true`), wait for user confirmation or call `fxmind_orchestration_control` (`approve` / `cancel`) after approval. Use `fxmind_orchestration_status` to poll asynchronous runs (`wait: false`) and `fxmind_orchestration_config` to inspect/update routing rules, `strategy` (`smart` | `parallel` | `sequential`), or `maxConcurrent`. The main agent still owns task steps (`A → B → C`).
+Optional parts are addons, turned on per project: skills listed in `.fxmind/skills/_index.md` and tools named `<addon>_<tool>`. Splitting work across other agent CLIs is the `orchestration` addon; when `fxmind_orchestrate` is not listed, do the work yourself. `/fxmind addon` lists, adds and writes them (`.fxmind/modes/addon.md`).
 
 ## Domain routing
 
@@ -63,4 +59,8 @@ Read only installed entries from `.fxmind/skills/_index.md`. `.fxmind/policy/dom
 
 ## Memory
 
-Learned facts are atomic and source-linked: `/fxmind learn` stores one concise fact per verified claim with `fxmind_graph.addFact` (exact evidence copied from an existing source file). They are saved in `.fxmind/memory/atoms.json`, next to the topic Markdown, and committed with the code so every agent and teammate shares them; a fact stays active while its evidence still exists in the source. Generated indexes under `.fxmind/graph/` are local caches (rebuilt with `fxmind graph`). With the optional global store, the same files live under `~/.fxmind/projects/<id>/`. Legacy Markdown under `.fxmind/memory/` is preserved and indexed. Audits and corrections remain under `.fxmind/audits/` and `.fxmind/corrections/`. Save verified reusable knowledge, preserve existing decisions. Stop immediately when the user asks.
+**Before the final reply of a task that changed code, call `fxmind_learn`** with one to three lessons the next agent would need: a cause, a trap, a rule, where something really lives. Each has the file and an exact snippet of it as evidence. Nothing reusable is a valid answer: `{ "nothing": "why" }`. Gate C asks for it, and the next prompt reminds you when it was left out. Do the same when an investigation finds something the memory lacks or has wrong. Do not save what the code already says plainly, nor a log of what you did.
+
+When the person corrects you, record it with `fxmind_record_correction`. The same correction twice becomes a rule of the skill.
+
+Facts live in `.fxmind/memory/atoms.json`, next to the topic Markdown, and are committed with the code so every agent and teammate shares them; a fact stays active while its evidence is in the source. A daily background review follows moved files, joins repeated facts and archives those whose code is gone. Indexes under `.fxmind/graph/` are local caches (`fxmind graph`). With the optional global store, the same files live under `~/.fxmind/projects/<id>/`. Audits and corrections are in `.fxmind/audits/` and `.fxmind/corrections/`. Stop immediately when the user asks.

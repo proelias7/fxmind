@@ -1,0 +1,7 @@
+{
+  "id": "orchestration",
+  "label": "Orquestração",
+  "description": "Divide uma tarefa grande em partes e distribui entre os agentes instalados (Claude, Codex, OpenCode, Cursor, Hermes).",
+  "tools": ["orchestration"],
+  "page": "orchestration"
+}

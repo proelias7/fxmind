@@ -202,7 +202,7 @@ async function buildContextFileAsync(root, userPrompt, options = {}) {
   if (!prompt) return buildContextFile(root, userPrompt, options);
   const plan = mode === "query" ? null : await playbooks.planTaskAsync(root, prompt);
   if (plan?.playbook) return buildContextFile(root, userPrompt, { ...options, plan });
-  const queryResult = await tools.queryGraphAsync(root, prompt, {
+  const queryResult = tools.queryGraph(root, prompt, {
     budget: options.budget || plan?.profile?.budget || 1200,
     priority: plan?.profile?.priority,
     dfs: Boolean(plan?.profile?.dfs),

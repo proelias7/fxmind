@@ -206,6 +206,9 @@ function listCorrections(targetRoot, options = {}) {
       commit: meta.commit || "",
       skill_target: meta.skill_target || correctionSkillTarget(targetRoot, meta.category || "style"),
       promoted_at: meta.promoted_at || "",
+      seen: Math.max(1, Number(meta.seen) || 1),
+      resources: normalizeArrayField(meta.resources),
+      paths: normalizeArrayField(meta.paths),
       content,
     };
     if (options.status && item.status !== options.status) continue;
@@ -228,6 +231,10 @@ function recordCorrection(targetRoot, input = {}) {
     );
   }
   const dir = ensureCorrectionsDir(targetRoot);
+  const learning = require("./lib/learning");
+  const repeat = input.id ? null
+    : learning.findRepeat(listCorrections(targetRoot), { title, category, rule: input.rule });
+  if (repeat) return repeatCorrection(targetRoot, repeat, input);
   const id = input.id || newCorrectionId(title);
   const fileName = `${id}.md`;
   const filePath = path.join(dir, fileName);
@@ -291,6 +298,57 @@ ${notes}
   };
 }
 
+/** Sets one frontmatter field, keeping the closing fence. */
+function setCorrectionField(content, key, value) {
+  // [ \t], not \s: \s can eat the newline and swallow the closing --- fence.
+  const line = new RegExp(`^${key}:[ \\t]*.*$`, "m");
+  return line.test(content)
+    ? content.replace(line, () => `${key}: ${value}`)
+    : content.replace(/^---\r?\n/, () => `---\n${key}: ${value}\n`);
+}
+
+/**
+ * The same correction again: counted on the first one instead of a second file. From the second time on it becomes a
+ * rule of the installed skill, at once or after the person's yes (setting `learnRules`: auto | ask).
+ */
+function repeatCorrection(targetRoot, correction, input = {}) {
+  const learning = require("./lib/learning");
+  const abs = path.join(path.resolve(targetRoot), correction.file);
+  const seen = correction.seen + 1;
+  let content = setCorrectionField(correction.content, "seen", seen);
+  const rule = String(input.rule || "").trim();
+  if (rule && !learning.correctionParts(correction).rule) {
+    content = content.replace(/(## Rule[^\n]*\n)[\s\S]*?(?=\n## |$)/, (_, heading) => `${heading}\n${rule}\n`);
+  }
+  fs.writeFileSync(abs, content, "utf8");
+  appendMetric(targetRoot, { event: "correction_repeat", id: correction.id, seen });
+  const base = { ok: true, id: correction.id, file: correction.file, category: correction.category, repeated: true, seen };
+  const updated = listCorrections(targetRoot).find((c) => c.id === correction.id);
+  const text = learning.correctionParts(updated).rule;
+  if (updated.status === "rule") return { ...base, status: "rule" };
+  if (!text) return { ...base, next: "This keeps happening but has no rule. Record it again with a one-line `rule`." };
+  if (learning.ruleMode() === "ask") {
+    return { ...base, proposal: { rule: text, skill: updated.skill_target },
+      next: "Ask the person whether this becomes a rule of the skill. On a yes: fxmind corrections rule " + correction.id };
+  }
+  return { ...base, ...makeRule(targetRoot, correction.id) };
+}
+
+/** Turns a correction into a rule of the installed skill (kept in git as status: rule, put back after updates). */
+function makeRule(targetRoot, id) {
+  const learning = require("./lib/learning");
+  const item = listCorrections(targetRoot).find((c) => c.id === id);
+  if (!item) throw new Error(`correction not found: ${id}`);
+  if (!learning.correctionParts(item).rule) throw new Error(`correction ${id} has no rule text yet`);
+  const now = new Date().toISOString().slice(0, 10);
+  const abs = path.join(path.resolve(targetRoot), item.file);
+  fs.writeFileSync(abs, setCorrectionField(setCorrectionField(item.content, "status", "rule"), "promoted_at", now), "utf8");
+  rebuildCorrectionsIndex(targetRoot);
+  const applied = learning.applyRules(targetRoot, listCorrections(targetRoot));
+  appendMetric(targetRoot, { event: "correction_rule", id });
+  return { ok: true, id, status: "rule", rule: learning.correctionParts(item).rule, skillFiles: applied.files };
+}
+
 function promoteCorrection(targetRoot, id) {
   const items = listCorrections(targetRoot);
   const item = items.find((c) => c.id === id);
@@ -298,20 +356,9 @@ function promoteCorrection(targetRoot, id) {
     throw new Error(`correction not found: ${id}`);
   }
   const abs = path.join(path.resolve(targetRoot), item.file);
-  let content = fs.readFileSync(abs, "utf8");
   const now = new Date().toISOString().slice(0, 10);
-  // Use [ \\t] not \\s — \\s can eat the newline and swallow the closing --- fence.
-  if (/^status:[ \t]*/m.test(content)) {
-    content = content.replace(/^status:[ \t]*.*$/m, "status: promoted");
-  } else {
-    content = content.replace(/^---\r?\n/, `---\nstatus: promoted\n`);
-  }
-  if (/^promoted_at:[ \t]*/m.test(content)) {
-    content = content.replace(/^promoted_at:[ \t]*.*$/m, `promoted_at: ${now}`);
-  } else {
-    content = content.replace(/^---\r?\n/, `---\npromoted_at: ${now}\n`);
-  }
-  fs.writeFileSync(abs, content, "utf8");
+  const content = fs.readFileSync(abs, "utf8");
+  fs.writeFileSync(abs, setCorrectionField(setCorrectionField(content, "status", "promoted"), "promoted_at", now), "utf8");
   rebuildCorrectionsIndex(targetRoot);
   appendMetric(targetRoot, { event: "correction_promote", id });
   return { ok: true, id, status: "promoted", promoted_at: now };
@@ -759,114 +806,167 @@ function loadGraphData(targetRoot) {
   return null;
 }
 
+/** Below this many tokens a code fragment would not fit whole. */
+const MIN_CODE_BUDGET = 150;
+const ASKS_INVENTORY = /\b(dentro|quais|listar|liste|possui|cont[eé]m|tinha|overview)\b/i;
+
 /**
- * Topic memories the question names outright: their slug or topic as whole
- * word(s) of the question. Those answer "what is X / how does X work" better
- * than code fragments that merely mention X.
+ * Topic memories ready to rank: every memory/*.md plus the learned facts of memory/atoms.json. Facts of a topic that
+ * has a memory join it; the others become one small memory per topic. Only the memory folder is read.
  */
-function namedTopics(targetRoot, question) {
-  const text = ` ${retrieval.canonicalize(question).replace(/[^a-z0-9]+/g, " ").trim()} `;
-  if (!text.trim()) return [];
-  return listMemories(targetRoot).filter((memory) => [memory.slug, memory.topic].some((name) => {
-    const words = retrieval.canonicalize(String(name || "")).replace(/[^a-z0-9]+/g, " ").trim();
-    return words.length >= 3 && text.includes(` ${words} `);
-  }));
+function rankableMemories(targetRoot) {
+  const contents = new Map();
+  const bySlug = new Map();
+  const memories = listMemories(targetRoot).map((memory) => {
+    const absFile = path.join(memoryDir(targetRoot), path.basename(memory.file));
+    const entry = { ...memory, absFile };
+    let text = "";
+    try { text = fs.readFileSync(absFile, "utf8"); } catch { /* removed meanwhile */ }
+    contents.set(memory.slug, text);
+    bySlug.set(memory.slug, entry);
+    return entry;
+  });
+  let facts = [];
+  try { facts = atomic.loadManual(targetRoot); } catch { /* unreadable store: memories alone */ }
+  const byTopic = new Map();
+  for (const fact of facts) {
+    const topic = String(fact.topic || "").trim();
+    if (!topic || !fact.content) continue;
+    if (!byTopic.has(topic)) byTopic.set(topic, []);
+    byTopic.get(topic).push(fact);
+  }
+  for (const [topic, list] of byTopic) {
+    const slug = topic.toLowerCase();
+    let entry = bySlug.get(slug);
+    if (!entry) {
+      const all = (key) => [...new Set(list.flatMap((fact) => fact[key] || []))];
+      entry = { slug, topic, file: path.join(SHARED_DIR, "memory", "atoms.json").replace(/\\/g, "/"),
+        absFile: atomic.manualPath(targetRoot), factsOnly: true, resources: [], triggers: [], exports: [],
+        symbols: all("symbols"), events: all("events"), paths: all("paths") };
+      contents.set(slug, `# ${topic}\n`);
+      bySlug.set(slug, entry);
+      memories.push(entry);
+    }
+    entry.facts = [...(entry.facts || []), ...list];
+    entry.note = contents.get(slug);
+    contents.set(slug, withFacts(entry.note, entry.facts));
+  }
+  // What the person corrected before, brought back when the subject returns.
+  const learning = require("./lib/learning");
+  for (const correction of listCorrections(targetRoot)) {
+    if (!["open", "rule"].includes(correction.status)) continue;
+    const { rule, good, bad } = learning.correctionParts(correction);
+    if (!rule && !good) continue;
+    const slug = `correction:${correction.id}`;
+    contents.set(slug, [`# Correction: ${correction.title}`, "", rule && `Rule: ${rule}`, good && `Do: ${good}`,
+      bad && `Not: ${bad}`].filter((line) => line !== "" && line !== false).join("\n"));
+    memories.push({ slug, topic: `Correction: ${correction.title}`, file: correction.file,
+      absFile: path.join(path.resolve(targetRoot), correction.file), resources: correction.resources,
+      paths: correction.paths, triggers: [correction.title], symbols: [], events: [], exports: [] });
+  }
+  return { memories, readContent: (memory) => contents.get(memory.slug) || "" };
+}
+
+const withFacts = (note, facts) => (facts.length ? `${note.trimEnd()}\n\nLearned facts:\n${facts
+  .map((fact) => `- ${fact.content} (\`${fact.file}${fact.line ? `:${fact.line}` : ""}\`)`).join("\n")}\n` : note);
+
+/** A hit ready to load: facts whose evidence left the source are dropped. Null when nothing else is left of it. */
+function currentHit(targetRoot, hit) {
+  const { memory } = hit.doc;
+  if (!memory.facts) return hit;
+  const facts = memory.facts.map((fact) => atomic.currentFact(targetRoot, fact)).filter(Boolean);
+  if (!facts.length && memory.factsOnly) return null;
+  return { ...hit, doc: retrieval.buildDoc(memory, withFacts(memory.note, facts)) };
+}
+
+function atomicMemory(targetRoot, { node, score, tokens, via }) {
+  return {
+    slug: node.slug || node.id,
+    id: node.id,
+    kind: node.kind,
+    resource: node.resource,
+    topic: node.name || node.topic,
+    file: path.resolve(targetRoot, node.file),
+    path: node.file,
+    line: node.line,
+    sourceHash: node.sourceHash,
+    score: Math.round(score * 100) / 100,
+    matched: [],
+    tokens,
+    content: node.content,
+    truncated: false,
+    omittedSections: [],
+    ...(via ? { via } : {}),
+  };
+}
+
+const atomicRelated = (related) => related.map((r) => ({ slug: r.id, name: r.name, kind: r.kind, type: r.type,
+  ...(r.hop ? { hop: r.hop } : {}), ...(r.file ? { path: r.file, line: r.line } : {}) }));
+
+/** The code index's answer, building the index on first use. Null when there is none. */
+function queryCode(targetRoot, question, options) {
+  if (!fs.existsSync(fxmindDir(targetRoot))) return null;
+  try {
+    const answer = atomic.queryAtomic(targetRoot, question, options);
+    if (answer) return answer;
+    atomic.buildAtomic(targetRoot);
+    return atomic.queryAtomic(targetRoot, question, options);
+  } catch {
+    return null; // an index failure never hides the memories
+  }
 }
 
 /**
- * Query project memories for a question. Read-only. Ranks memories with
- * lib/memory-retrieval (PT↔EN, rare terms weigh more), loads only the
- * matching sections that fit the token budget (chars/4) and lists graph
- * neighbours as related topics instead of loading them. `dfs: true` also
- * loads related memories with any budget left.
+ * Query project knowledge for a question. Read-only.
+ *
+ * Memories first: lib/memory-retrieval ranks memory/*.md and learned facts (PT↔EN, rare terms weigh more) and loads
+ * the sections that fit the token budget (chars/4). What is left of the budget brings code symbols of the same
+ * resources from the code index. With no matching memory, the code index answers alone. "What is inside X?" is the
+ * exception: the index's inventory of the resource comes first.
+ *
+ * `code: false` reads only the memory folder (tens of milliseconds): the prompt hook uses it, since the code index of
+ * a large server takes seconds to load. `dfs: true` also loads related memories with any budget left.
  */
 function queryGraph(targetRoot, question, options = {}) {
-  const rebuild = options.rebuild !== false;
-  let graph = loadGraphData(targetRoot);
-  const stale = !graph || isGraphStale(targetRoot);
-  if (rebuild && stale) {
-    ensureGraphFresh(targetRoot, { updateHtml: false, useCache: true });
-    graph = loadGraphData(targetRoot);
-  }
-  const graphStale = stale && !rebuild;
-
+  const useCode = options.code !== false;
+  const rebuild = useCode && options.rebuild !== false;
   const requestedBudget = Number(options.budget);
   const budget = Number.isFinite(requestedBudget) && requestedBudget > 0
     ? Math.max(1, Math.min(8000, Math.floor(requestedBudget))) : 1500;
   const mode = options.dfs ? "dfs" : "bfs";
 
-  // Atomic-first: no topic Markdown is read when a verified fragment or code
-  // symbol answers the question. Legacy topic retrieval remains the fallback.
-  // Except when the question names a topic memory outright ("o que é a resource
-  // pelucia"): code symbols of other resources that mention the word answered
-  // that before, and the topic memory itself was never read.
-  let atom = null;
-  // Inventory questions ("o que tem dentro da garages?") keep the atomic resource overview.
-  const asksInventory = /\b(dentro|quais|listar|liste|possui|cont[eé]m|tinha|overview)\b/i.test(question);
-  if (asksInventory || !namedTopics(targetRoot, question).length) {
-    atom = atomic.queryAtomic(targetRoot, question, { budget });
-    if (!atom && fs.existsSync(fxmindDir(targetRoot))) {
-      try {
-        atomic.buildAtomic(targetRoot);
-        atom = atomic.queryAtomic(targetRoot, question, { budget });
-      } catch { /* keep legacy queries available on index failures */ }
-    }
+  let graphStale = false;
+  if (useCode) {
+    const stale = isGraphStale(targetRoot);
+    if (rebuild && stale) ensureGraphFresh(targetRoot, { updateHtml: false, useCache: true });
+    graphStale = stale && !rebuild;
   }
-  if (atom?.hits?.length) {
-    const memories = atom.hits.map(({ node, score, tokens, via }) => ({
-      slug: node.slug || node.id,
-      id: node.id,
-      kind: node.kind,
-      resource: node.resource,
-      topic: node.name || node.topic,
-      file: path.resolve(targetRoot, node.file),
-      path: node.file,
-      line: node.line,
-      sourceHash: node.sourceHash,
-      score: Math.round(score * 100) / 100,
-      matched: [],
-      tokens,
-      content: node.content,
-      truncated: false,
-      omittedSections: [],
-      ...(via ? { via } : {}),
-    }));
+
+  const codeAnswer = (atom) => {
+    const found = atom.hits.map((hit) => atomicMemory(targetRoot, hit));
     appendMetric(targetRoot, { event: "atomic_query", mode, tokensUsed: atom.tokensUsed,
-      fragments: memories.length, fallback: false });
-    return { ok: true, graphStale, mode: "atomic", expanded: memories.map((m) => m.id),
-      startNodes: memories.map((m) => m.id), memories, fragments: memories,
-      related: atom.related.map((r) => ({ slug: r.id, name: r.name, kind: r.kind, type: r.type,
-        ...(r.hop ? { hop: r.hop } : {}), ...(r.file ? { path: r.file, line: r.line } : {}) })),
-      tokensUsed: atom.tokensUsed, budget, indexVersion: atom.index.version };
-  }
-
-  const memories = listMemories(targetRoot).map((memory) => ({
-    ...memory,
-    absFile: path.join(memoryDir(targetRoot), path.basename(memory.file)),
-  }));
-  if (memories.length === 0) {
-    return graph
-      ? { ok: false, error: "No learned topics in graph — run /fxmind learn first." }
-      : { ok: false, error: "Missing knowledge-graph.json — run fxmind graph or /fxmind learn first." };
-  }
-  // Ranking reads memory files directly; without a graph only `related` is empty.
-
-  const contents = new Map();
-  const readContent = (memory) => {
-    if (!contents.has(memory.slug)) {
-      let text = "";
-      try {
-        text = fs.readFileSync(memory.absFile, "utf8");
-      } catch {
-        text = "";
-      }
-      contents.set(memory.slug, text);
-    }
-    return contents.get(memory.slug);
+      fragments: found.length, fallback: false });
+    return { ok: true, graphStale, mode: "atomic", expanded: found.map((m) => m.id),
+      startNodes: found.map((m) => m.id), memories: found, fragments: found,
+      related: atomicRelated(atom.related), tokensUsed: atom.tokensUsed, budget, indexVersion: atom.index.version };
   };
-  const { concepts, hits } = retrieval.rankMemories(question, memories, readContent);
+
+  if (useCode && ASKS_INVENTORY.test(question)) {
+    const atom = queryCode(targetRoot, question, { budget });
+    if (atom?.hits?.[0]?.node.kind === "resource-overview") return codeAnswer(atom);
+  }
+
+  const { memories, readContent } = rankableMemories(targetRoot);
+  const ranking = retrieval.rankMemories(question, memories, readContent);
+  const { concepts } = ranking;
+  const hits = retrieval.confidentHits(ranking).map((hit) => currentHit(targetRoot, hit)).filter(Boolean);
 
   if (hits.length === 0) {
+    const atom = useCode ? queryCode(targetRoot, question, { budget }) : null;
+    if (atom?.hits?.length) return codeAnswer(atom);
+    if (memories.length === 0) {
+      return { ok: false, error: "No learned topics yet: run /fxmind learn first." };
+    }
     return {
       ok: true,
       graphStale,
@@ -878,10 +978,10 @@ function queryGraph(targetRoot, question, options = {}) {
   }
 
   const hitIds = new Set(hits.map((hit) => hit.doc.memory.slug));
-  const names = new Map(memories.map((m) => [m.slug, m.topic || m.slug]));
   const related = [];
+  const names = new Map(memories.map((m) => [m.slug, m.topic || m.slug]));
   const relatedSeen = new Set(hitIds);
-  for (const link of graph?.links || []) {
+  for (const link of (useCode && loadGraphData(targetRoot)?.links) || []) {
     for (const [from, to] of [[link.source, link.target], [link.target, link.source]]) {
       if (hitIds.has(from) && names.has(to) && !relatedSeen.has(to)) {
         relatedSeen.add(to);
@@ -892,8 +992,11 @@ function queryGraph(targetRoot, question, options = {}) {
 
   const loaded = [];
   let spent = 0;
+  const suspects = require("./dream").readReport(targetRoot)?.suspect || {};
   const pushMemory = (doc, cap, score, matched) => {
     const fitted = retrieval.fitMemory(doc, concepts, cap, options.priority);
+    const gone = (suspects[doc.memory.slug] || []).filter((name) => fitted.content.includes(name));
+    if (gone.length) fitted.content += `\n[No longer in the code: ${gone.slice(0, 5).join(", ")}. Check before relying on those lines, and fix them.]`;
     const tokens = retrieval.estimateTokens(fitted.content);
     loaded.push({
       slug: doc.memory.slug,
@@ -930,13 +1033,24 @@ function queryGraph(targetRoot, question, options = {}) {
   }
   const loadedIds = new Set(loaded.map((m) => m.slug));
 
+  // Leftover budget: the code those memories talk about, never symbols of unrelated resources.
+  let fragments = [];
+  if (useCode && budget - spent >= MIN_CODE_BUDGET) {
+    const about = hits.map((hit) => hit.doc.memory);
+    const atom = queryCode(targetRoot, question, { budget: budget - spent, limit: 2, expand: false,
+      scope: { resources: about.flatMap((m) => [m.slug, ...m.resources]), paths: about.flatMap((m) => m.paths) } });
+    fragments = (atom?.hits || []).map((hit) => atomicMemory(targetRoot, hit));
+    spent += atom?.tokensUsed || 0;
+  }
+
   const result = {
     ok: true,
     graphStale,
     mode,
     expanded: [...hitIds, ...related.map((r) => r.slug)],
     startNodes: [...hitIds],
-    memories: loaded,
+    memories: [...loaded, ...fragments],
+    ...(fragments.length ? { fragments } : {}),
     related: related.filter((r) => !loadedIds.has(r.slug)).slice(0, 8),
     tokensUsed: spent,
     budget,
@@ -946,21 +1060,9 @@ function queryGraph(targetRoot, question, options = {}) {
     mode,
     tokensUsed: spent,
     memories: loaded.length,
+    ...(fragments.length ? { fragments: fragments.length } : {}),
   });
   return result;
-}
-
-/**
- * Asynchronous, opt-in semantic ordering. Local retrieval always runs first
- * and remains the fallback if Jev is disabled, unavailable or uncertain.
- */
-async function queryGraphAsync(targetRoot, question, options = {}) {
-  const local = queryGraph(targetRoot, question, options);
-  if (!local.ok || !Array.isArray(local.memories) || local.memories.length < 2) return local;
-  const { prioritizeMemories } = require("./lib/jev");
-  const reordered = await prioritizeMemories(question, local.memories, options.jevOptions || {});
-  if (reordered === local.memories) return local;
-  return { ...local, memories: reordered, jevReranked: true };
 }
 
 function gatesPath(targetRoot) {
@@ -1166,7 +1268,6 @@ module.exports = {
   driftCheck,
   buildGraph,
   queryGraph,
-  queryGraphAsync,
   loadGraphData,
   isGraphStale,
   ensureGraphFresh,
@@ -1190,6 +1291,7 @@ module.exports = {
   listCorrections,
   recordCorrection,
   promoteCorrection,
+  makeRule,
   exportCorrections,
   rebuildCorrectionsIndex,
 };

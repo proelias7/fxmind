@@ -22,7 +22,10 @@ const STOPWORDS = new Set(
   the and for with without that this these those from into onto when where what which who how why not are was
   were has have had does did doing can could should would will shall just only also then than there here all any
   some each other more less very use used using make need needs want fix fixes add create remove change update
-  implement please file files code thing things work works working broken issue`
+  implement please file files code thing things work works working broken issue
+  obrigado obrigada valeu commit push pull merge branch rebase request requests rodar roda rode teste testes test tests
+  continuar continua continue resumo resume resumir
+  explicar explica traduzir traduz thanks explain summarize translate`
     .split(/\s+/)
     .filter(Boolean),
 );
@@ -58,7 +61,7 @@ const SYNONYM_GROUPS = [
   "permissao permissoes permission permissions grupo grupos group groups",
   "salario salary paycheck",
   "fome sede hunger thirst needs",
-  "morte morrer death dead revive reviver",
+  "morte morrer morto death dead revive reviver reanimar",
   "personagem character creator criacao",
   "barbearia barber barbershop cabelo hair",
   "tatuagem tattoo tattoos",
@@ -79,7 +82,10 @@ const SYNONYM_GROUPS = [
   "evento eventos event events",
   "mapa map blip blips",
   "animacao anim animation emote emotes",
-  "som audio sound",
+  "som audio sound musica music",
+  "danca dancar dance emote",
+  "faccao organizacao org gang faction",
+  "cargo patente hierarquia rank hierarchy",
   "corrida race racing",
   "vender venda sell sale",
   "comprar compra buy purchase",
@@ -98,6 +104,9 @@ const FIELD_WEIGHTS = {
   headings: 1,
   body: 0.5,
 };
+
+/** Fields the author filled in on purpose: name, triggers, symbols, exports, events, resources. */
+const STRONG_WEIGHT = FIELD_WEIGHTS.resources;
 
 const PRIORITY_SECTIONS = ["files", "pitfalls", "recipe"];
 
@@ -145,7 +154,9 @@ function termSet(value) {
 function questionConcepts(question) {
   const seen = new Set();
   const concepts = [];
-  for (const term of termsOf(question)) {
+  // "me conta", "conta pra mim": tell me, not an account.
+  const asked = String(question || "").replace(/\b(?:me\s+cont[ae]|cont[ae]\s+(?:pra|para)\s+mim)\b/gi, " ");
+  for (const term of termsOf(asked)) {
     const variants = SYNONYMS.get(term) || [term];
     const key = variants.join("|");
     if (seen.has(key)) continue;
@@ -235,6 +246,9 @@ function rankMemories(question, memories, readContent, options = {}) {
   concepts.forEach((concept, i) => {
     const df = weights.filter((row) => row[i] > 0).length;
     concept.idf = df ? Math.log((docs.length + 1) / (df + 0.5)) + 0.1 : 0;
+    // Rare: in the metadata of few memories, so finding it there says which memory is meant.
+    const strong = weights.filter((row) => row[i] >= STRONG_WEIGHT).length;
+    concept.rare = strong > 0 && strong <= Math.max(1, docs.length / 5);
   });
 
   const scored = docs
@@ -255,6 +269,19 @@ function rankMemories(question, memories, readContent, options = {}) {
   // Drop weak tail matches (usually one generic shared word).
   const floor = scored[0].score * (options.relativeFloor ?? 0.35);
   return { concepts, hits: scored.filter((hit) => hit.score >= floor).slice(0, maxHits) };
+}
+
+/**
+ * Hits worth loading without being asked: a rare term of the question is in the memory's own metadata, or several
+ * terms agree on it. A common word found in some body text ("abre", "conta") is not a match.
+ */
+function confidentHits({ hits, concepts }) {
+  const known = concepts.filter((concept) => concept.idf);
+  return hits.filter(({ doc, matched, score }) => {
+    const strong = concepts.filter((concept) => concept.rare && conceptWeight(doc, concept) >= STRONG_WEIGHT);
+    if (strong.length) return true;
+    return matched.length >= 2 && matched.length >= known.length / 2 && score === hits[0].score;
+  });
 }
 
 function estimateTokens(text) {
@@ -371,6 +398,7 @@ module.exports = {
   splitSections,
   buildDoc,
   rankMemories,
+  confidentHits,
   fitMemory,
   expandTerm,
   estimateTokens,

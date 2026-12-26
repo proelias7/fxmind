@@ -25,6 +25,7 @@ If `.fxmind/audits/procedure.md` is missing, run `fxmind --update -y` (or `npx -
 - Read the **whole unit scope** defined by the pack — never audit a single file unless explicitly scoped.
 - Every finding cites `file:line` + the exact symbol — read the line before citing.
 - Run every pass of the procedure; report each matrix row as **Found** or **N/A**; never skip.
+- FiveM: start with the scanner (`fxmind_fivem_audit_scan`, or `fxmind audit scan <resource>`; `--all` ranks every resource). It gives the inventory; you confirm each signal in the code.
 - Inventory **every** externally callable entry point (events/callbacks, routes, server actions, webhooks, jobs) and check authorization + input validation for each.
 - Severity→Phase: Critical→1, High→2, Medium→3, Low→4. Never downgrade because the code is "small".
 - Summary counts must equal findings rows; Files reviewed = files actually in scope.

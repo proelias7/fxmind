@@ -241,6 +241,22 @@ describe("Tool routing integration and high-confidence shortcuts", () => {
   });
 });
 
+describe("Local tool rules with memories already loaded", () => {
+  const pick = async (prompt) => (await router.routeTool(prompt, {
+    context: { memoriesPreloaded: true }, config: config({ enabled: false }),
+  })).tool;
+  it("names the specific tool a question asks for", async () => {
+    assert.equal(await pick("preciso saber a estrutura da tabela de veículos"), "fxmind_db_schema");
+    assert.equal(await pick("o bucket de imagens está configurado?"), "fxmind_storage_status");
+    assert.equal(await pick("tem exploit nesse script?"), "fxmind_fivem_audit_scan");
+    assert.equal(await pick("o que saiu no console agora?"), "fxmind_fivem_console_tail");
+  });
+  it("sends a change to the code, even when it names a table or a log", async () => {
+    assert.equal(await pick("adiciona log na compra de carro"), "fxmind_search");
+    assert.equal(await pick("cria a tabela de multas"), "fxmind_search");
+  });
+});
+
 describe("MCP read-only annotations for noninteractive Gate V reviewer", () => {
   it("classifies memory retrieval as read-only, never gate mutations", () => {
     const tools = mcp.listTools(process.cwd(), { FXMIND_MCP_TOOLS: "all" });

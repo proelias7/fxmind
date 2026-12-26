@@ -32,6 +32,7 @@ const os = require("os");
 const path = require("path");
 const zlib = require("zlib");
 const { spawn } = require("child_process");
+const { McpClient } = require("./lib/mcp-client");
 
 const VERSION = "0.1.4";
 const RELEASE_URL = `https://github.com/proelias7/fxpilot/releases/download/v${VERSION}/`;
@@ -737,115 +738,7 @@ async function setup(root, { force = false, download: fetchBinary = true, env = 
   };
 }
 
-// ---- MCP client for `fxpilot mcp` ----
-
-/** One `fxpilot mcp` child speaking newline-delimited JSON-RPC over stdio. */
-class McpClient {
-  constructor(command, args, options = {}) {
-    this.command = command;
-    this.args = args;
-    this.options = options;
-    this.nextId = 1;
-    this.pending = new Map();
-    this.stderr = "";
-    this.child = null;
-    this.ready = null;
-  }
-
-  start() {
-    if (this.ready) return this.ready;
-    const child = spawn(this.command, this.args, {
-      cwd: this.options.cwd,
-      env: this.options.env || process.env,
-      windowsHide: true,
-      shell: false,
-      stdio: ["pipe", "pipe", "pipe"],
-    });
-    this.child = child;
-    let buffer = "";
-    child.stdout.setEncoding("utf8");
-    child.stdout.on("data", (chunk) => {
-      buffer += chunk;
-      let idx;
-      while ((idx = buffer.indexOf("\n")) >= 0) {
-        const line = buffer.slice(0, idx).trim();
-        buffer = buffer.slice(idx + 1);
-        if (line) this.onLine(line);
-      }
-    });
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk) => {
-      this.stderr = (this.stderr + chunk).slice(-4000);
-    });
-    const fail = (message) => {
-      const error = new FxpilotError(message + (this.stderr.trim() ? `: ${this.stderr.trim()}` : ""));
-      for (const { reject, timer } of this.pending.values()) {
-        clearTimeout(timer);
-        reject(error);
-      }
-      this.pending.clear();
-      this.closed = error;
-    };
-    child.on("error", (error) => fail(`fxpilot failed to start (${error.message})`));
-    child.on("close", (code) => fail(`fxpilot exited (code ${code})`));
-    this.ready = this.request("initialize", {
-      protocolVersion: "2025-06-18",
-      capabilities: {},
-      clientInfo: { name: "fxmind", version: "1" },
-    }, START_TIMEOUT_MS).then((result) => {
-      this.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-      return result;
-    });
-    return this.ready;
-  }
-
-  onLine(line) {
-    let message;
-    try {
-      message = JSON.parse(line);
-    } catch {
-      return;
-    }
-    if (message.id === undefined || !this.pending.has(message.id)) return;
-    const { resolve, reject, timer } = this.pending.get(message.id);
-    this.pending.delete(message.id);
-    clearTimeout(timer);
-    if (message.error) reject(new FxpilotError(message.error.message || "fxpilot error"));
-    else resolve(message.result);
-  }
-
-  send(message) {
-    if (this.child && this.child.stdin.writable) this.child.stdin.write(`${JSON.stringify(message)}\n`);
-  }
-
-  request(method, params, timeoutMs = CALL_TIMEOUT_MS) {
-    if (this.closed) return Promise.reject(this.closed);
-    const id = this.nextId;
-    this.nextId += 1;
-    return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this.pending.delete(id);
-        reject(new FxpilotError(`fxpilot did not answer ${method} within ${Math.round(timeoutMs / 1000)} s`));
-      }, timeoutMs);
-      this.pending.set(id, { resolve, reject, timer });
-      this.send({ jsonrpc: "2.0", id, method, params });
-    });
-  }
-
-  async call(name, args) {
-    await this.start();
-    return this.request("tools/call", { name, arguments: args || {} });
-  }
-
-  async listTools() {
-    await this.start();
-    return (await this.request("tools/list", {})).tools || [];
-  }
-
-  stop() {
-    if (this.child && !this.child.killed) this.child.kill();
-  }
-}
+// ---- `fxpilot mcp` children ----
 
 const clients = new Map();
 
@@ -853,7 +746,7 @@ function clientFor(exe, config, env = process.env) {
   const key = `${exe}\n${config}`;
   let client = clients.get(key);
   if (!client || client.closed) {
-    client = new McpClient(exe, ["--config", config, "mcp"], { cwd: path.dirname(config), env });
+    client = new McpClient(exe, ["--config", config, "mcp"], { cwd: path.dirname(config), env, label: "fxpilot", timeoutMs: CALL_TIMEOUT_MS, startMs: START_TIMEOUT_MS });
     clients.set(key, client);
   }
   return client;
@@ -937,7 +830,7 @@ module.exports = {
 // lib/fxpilot-tools.json is only the offline fallback (refresh it occasionally).
 if (require.main === module && process.argv[2] === "--dump-tools") {
   const [exe, config] = process.argv.slice(3);
-  const client = new McpClient(exe, ["--config", config, "mcp"], { cwd: path.dirname(path.resolve(config)) });
+  const client = new McpClient(exe, ["--config", config, "mcp"], { cwd: path.dirname(path.resolve(config)), label: "fxpilot" });
   client.listTools().then((tools) => {
     process.stdout.write(`${JSON.stringify(tools, null, 1)}\n`);
     client.stop();

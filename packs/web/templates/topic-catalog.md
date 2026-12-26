@@ -25,4 +25,4 @@ Aliases nos triggers ajudam o agente a reconhecer singular/plural e sinônimos (
 Exemplos: `learn checkout-flow`, `learn admin-dashboard`
 
 - Normalizar slug: minúsculas, hífens, sem espaços
-- Fatos atômicos: `fxmind_graph.addFact` (salvos em `.fxmind/memory/atoms.json`, compartilhados via git)
+- Fatos atômicos: `fxmind_learn` (salvos em `.fxmind/memory/atoms.json`, compartilhados via git)

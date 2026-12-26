@@ -413,6 +413,16 @@ If the message is a short follow-up to ongoing work ("yes", "go", "ok", "continu
 
 Reply with JSON only: {"model":"haiku|sonnet|opus|fable","effort":"low|medium|high|xhigh|max","sure":0.0-1.0 how sure you are of the effort,"why":"at most 6 words, in the user's language"}`
 
+/**
+ * The fields of a reply that is almost JSON. Haiku 5.5 closes about 1 in 20 verdicts with a stray quote
+ * (`"why":"Large refactor","}`), most of them on big jobs, and each one lost left the effort where it was.
+ */
+function looseVerdict(text: string): Record<string, unknown> {
+  const field = (name: string) => text.match(new RegExp(`"${name}"\\s*:\\s*"([^"]*)"`))?.[1]
+  const sure = text.match(/"sure"\s*:\s*([0-9.]+)/)?.[1]
+  return { model: field('model'), effort: field('effort'), why: field('why'), ...(sure ? { sure: Number(sure) } : {}) }
+}
+
 /** Reads `{ model, effort, why }` out of a reply, or nothing when it doesn't hold one. */
 export function parseVerdict(text: string): { model: ModelKey; effort: Effort; why: string; sure?: number; handoff?: string } | undefined {
   const match = text.match(/\{[\s\S]*\}/)
@@ -421,7 +431,7 @@ export function parseVerdict(text: string): { model: ModelKey; effort: Effort; w
   try {
     raw = JSON.parse(match[0])
   } catch {
-    return undefined
+    raw = looseVerdict(match[0])
   }
   if (typeof raw !== 'object' || raw === null) return undefined
   const { model, effort, why, sure, handoff } = raw as Record<string, unknown>
@@ -2286,6 +2296,8 @@ export async function repoWithoutFxmind($: EngineInterface): Promise<string | nu
   let dir = (await $.session.cwd()).replace(/\\/g, '/').replace(/\/+$/, '')
   for (let depth = 0; depth < 6; depth += 1) {
     if (await $.fs.exists(`${dir}/.fxmind/packs.json`)) return null
+    // A fresh clone: the memories came with git and the session start puts the rest back.
+    if (await $.fs.exists(`${dir}/.fxmind/memory`)) return null
     if (await $.fs.exists(`${dir}/.git`)) return (await worktreeOfFxmind($, dir)) ? null : dir
     const parent = dir.replace(/\/[^/]+$/, '')
     if (!parent || parent === dir) break
@@ -3053,6 +3065,8 @@ const REPO_URL = 'https://github.com/proelias7/fxmind'
 // GitHub's own dark ground, and the width of the panel that carries the star link on the Updated card.
 const GITHUB_BLACK = '#000000'
 const STAR_PANEL = 32
+/** The app's own padding at each side of a button's label, in cells: what lines a bare word or glyph up with one. */
+const BUTTON_PAD = 1.33
 function uninstallButton($: EngineInterface, els: ReturnType<EngineInterface['ui']['resolve']>) {
   const { Box, Text, Button, Svg } = els
   const armed = Date.now() - uninstallArmedAt < UNINSTALL_ARM_MS
@@ -3084,12 +3098,13 @@ function uninstallButton($: EngineInterface, els: ReturnType<EngineInterface['ui
   // a hover can only reveal). A blank button over both takes the press.
   const red = armed || uninstalling
   return (
-    <Box key="settings-uninstall-box" position="relative" flexDirection="row" alignItems="center" flexShrink={0}>
-      <Box position="relative" width={2} height={1} alignItems="center">
-        <Box position="absolute" top={0} left={0}>
+    <Box key="settings-uninstall-box" position="relative" flexDirection="row" alignItems="center" gap={0.5} flexShrink={0}>
+      {/* Both bins span the line's height and centre in it: pinned to its top, they sat above the word. */}
+      <Box key="settings-uninstall-bin" position="relative" width={2} height={1}>
+        <Box position="absolute" top={0} bottom={0} left={0} flexDirection="row" alignItems="center">
           <Svg source={binSvg(DASH_DIM)} alt="bin" width={14} height={14} />
         </Box>
-        <Box position="absolute" top={0} left={0} display={red ? 'flex' : 'none'} hover={red ? undefined : { scope: 'uninstall', display: 'flex' }}>
+        <Box position="absolute" top={0} bottom={0} left={0} flexDirection="row" alignItems="center" display={red ? 'flex' : 'none'} hover={red ? undefined : { scope: 'uninstall', display: 'flex' }}>
           <Svg source={binSvg(UNINSTALL_RED)} alt="bin" width={14} height={14} />
         </Box>
       </Box>
@@ -5199,8 +5214,7 @@ Saved to ${out}.md and .json` }
     const { Box, Text, Button, Svg, Link } = themedEls($.ui.resolve(e))
     // The settings panel: a branded header bar, then one compact row per setting, a dim hint at the end of each row.
     if (await read($, settingsOpen)) {
-      // The app gives this slot maxRows rows and drops a taller tree whole, without a word. With gaps the panel is 12
-      // rows (2 border, 2 header, 4 settings, 4 gaps); without, 7.
+      // A slot of few rows (maxRows) gets the panel without the gaps between header, rows and footer.
       const roomy = (typeof e.props.maxRows === 'number' ? e.props.maxRows : 12) >= 12
       // Primary actions only: Update, Back, Save and explicit commands. Keep
       // their ink dark on hover; the transparent hit area must not repaint it.
@@ -5344,8 +5358,8 @@ Saved to ${out}.md and .json` }
       return (
         // One flat surface: no texture, glow or entrance sweep behind the rows (they fought the labels and buttons). Only
         // what is changed day to day lives here; everything else is in the web panel, one click away.
-        <Box key="settings" position="relative" flexDirection="column" gap={roomy && !term ? 1 : 0} paddingX={term ? 1 : 2}
-          paddingY={term ? 0 : 0.5} backgroundColor={term ? DASH_BG : BRAND_BG} borderStyle="round" borderColor={term ? DASH_EDGE : BRAND_EDGE}>
+        <Box key="settings" position="relative" flexDirection="column" gap={roomy && !term ? 1.5 : 0} paddingX={term ? 1 : 2}
+          paddingY={term ? 0 : 1} backgroundColor={term ? DASH_BG : BRAND_BG} borderStyle="round" borderColor={term ? DASH_EDGE : BRAND_EDGE}>
           <Box key="settings-head" flexDirection="row" flexWrap="wrap" justifyContent="space-between" alignItems="center" columnGap={2}>
             <Box key="settings-title" flexDirection="row" alignItems="center" gap={1} flexShrink={0}>
               {term ? <Text color={ACCENT} bold>✦</Text> : null}
@@ -5357,13 +5371,18 @@ Saved to ${out}.md and .json` }
               {bare ? null : upkeep}
               {/* Save shows once something changed: until then there is nothing to save. */}
               {dirty ? panelAction("settings-save", "Save", () => saveDraft($), "s") : null}
-              <Button key="settings-close" plain label="✕" onPress={close} />
+              {/* The button's own padding is taken back, so the ✕ ends on the panel's right edge, over Uninstall. */}
+              <Box key="settings-close-box" flexShrink={0} marginX={term ? 0 : -BUTTON_PAD}>
+                <Button key="settings-close" plain label="✕" onPress={close} />
+              </Box>
             </Box>
           </Box>
           {frameOnly ? null : (
-            <Box key="settings-body" flexDirection="column" gap={term ? 0 : 0.5}>
+            // The app's boxed button is taller than its row: a smaller gap made the boxes of two rows overlap.
+            <Box key="settings-body" flexDirection="column" gap={term ? 0 : 1.25}>
               {daily('settings-row-effort', 'Effort', [
-                <Text key="cheap" color={DASH_DIM}>Cheaper</Text>,
+                // Starts where the labels of the buttons below start, inside their padding.
+                <Box key="cheap" paddingLeft={term ? 0 : BUTTON_PAD}><Text color={DASH_DIM}>Cheaper</Text></Box>,
                 <Box key="track" flexDirection="row" alignItems="center">{track}</Box>,
                 <Text key="smart" color={DASH_DIM}>Smarter</Text>,
               ])}

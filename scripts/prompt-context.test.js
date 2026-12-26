@@ -210,6 +210,13 @@ describe("mcp tool groups", () => {
     assert.ok(names(mcp.listTools(root, {})).includes("fxmind_fivem_status"));
   });
 
+  it("lists desktop control only on Windows and with its addon on", () => {
+    assert.ok(!names(mcp.listTools(root, {}, "win32")).includes("view_screen"));
+    fs.writeFileSync(path.join(root, ".fxmind", "project.json"), JSON.stringify({ addons: [{ id: "desktop" }] }));
+    assert.ok(names(mcp.listTools(root, {}, "win32")).includes("view_screen"));
+    assert.ok(!names(mcp.listTools(root, {}, "linux")).includes("view_screen"));
+  });
+
   it("FXMIND_MCP_TOOLS overrides detection", () => {
     // fxpilot's db_query gives way to fxmind_db_query when both groups are on.
     assert.equal(mcp.listTools(root, { FXMIND_MCP_TOOLS: "all" }, "win32").length, mcp.TOOL_DEFS.length - 1);

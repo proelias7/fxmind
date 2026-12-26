@@ -21,7 +21,7 @@ const DEST = path.join(REPO, "plugins", "fxmind", "runtime");
 // Mirrors package.json "files", minus the plugin adapters (the plugin itself is the adapter).
 const ENTRIES = [
   "package.json", "package-lock.json", ".env.example", "plugin.json", "docs/plugin.md",
-  "scripts", "templates", "packs", "skills", "web/dist", "web/dashboard",
+  "scripts", "templates", "packs", "addons", "skills", "web/dashboard",
 ];
 
 function skip(rel) {

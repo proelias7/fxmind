@@ -1,4 +1,7 @@
 const { describe, it } = require("node:test");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
 const assert = require("node:assert/strict");
 
 const desktop = require("./desktop-agent");
@@ -25,7 +28,7 @@ function fakeDesktop(foreground = { pid: 42, title: "Notepad - notes.txt" }) {
 const run = (name, args, fake = fakeDesktop()) => desktop.dispatch(name, args, { platform: "win32", desktop: fake });
 
 describe("desktop agent tools", () => {
-  it("registers all 16 tools, listed on Windows only", () => {
+  it("registers all 16 tools, listed on Windows with the desktop addon on", () => {
     const expected = [
       "view_screen", "click_screen", "type_text", "scroll_screen", "drag_screen", "hotkey", "press_key",
       "hover_screen", "double_click_screen", "window_info", "activate_window",
@@ -33,10 +36,13 @@ describe("desktop agent tools", () => {
       "inspect_background_ui", "execute_background_ui", "gui_sequence",
     ];
     assert.deepEqual(desktop.TOOL_DEFS.map((tool) => tool.name), expected);
-    const listed = mcp.listTools(process.cwd(), {}, "win32").map((tool) => tool.name);
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-desktop-"));
+    fs.mkdirSync(path.join(root, ".fxmind"));
+    fs.writeFileSync(path.join(root, ".fxmind", "project.json"), JSON.stringify({ addons: [{ id: "desktop" }] }));
+    const listed = mcp.listTools(root, {}, "win32").map((tool) => tool.name);
     for (const name of expected) assert.ok(listed.includes(name), name);
     for (const platform of ["linux", "darwin"]) {
-      const off = mcp.listTools(process.cwd(), {}, platform).map((tool) => tool.name);
+      const off = mcp.listTools(root, {}, platform).map((tool) => tool.name);
       for (const name of expected) assert.ok(!off.includes(name), `${name} hidden on ${platform}`);
       const forced = mcp.listTools(process.cwd(), { FXMIND_MCP_TOOLS: "all" }, platform).map((tool) => tool.name);
       assert.ok(!forced.includes("view_screen"), `FXMIND_MCP_TOOLS=all cannot list desktop tools on ${platform}`);

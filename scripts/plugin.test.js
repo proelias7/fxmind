@@ -108,7 +108,7 @@ test("launcher refuses unknown, uninitialized, or self-owned target", () => {
   try {
     assert.throws(() => launcher.projectRoot({}), /FXMIND_TARGET/);
     assert.throws(() => launcher.projectRoot({ FXMIND_TARGET: ROOT }), /not the plugin/);
-    assert.throws(() => launcher.projectRoot({ FXMIND_TARGET: temp }), /packs\.json/);
+    assert.throws(() => launcher.projectRoot({ FXMIND_TARGET: temp }), /No fxmind in the selected project/);
     fs.mkdirSync(path.join(temp, ".fxmind"));
     fs.writeFileSync(path.join(temp, ".fxmind", "packs.json"), '{"packs":[]}');
     assert.equal(launcher.projectRoot({ FXMIND_TARGET: temp }), path.resolve(temp));

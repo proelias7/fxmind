@@ -1,6 +1,6 @@
 ---
-description: "fxmind — shared project memory — task, refine, create, refactor, judge, init, audit, learn, teach, memory health, pack, graph, painel, query, path, explain, update"
-argument-hint: "task <implementation> | refine <demand> | create <resource> | refactor <resource> | judge [target] | init [scope] | audit [scope] | learn <topic> | teach <playbook> | memory health [fix] [topic] | pack add <source> | pack list | pack remove <id> | graph | painel | query \"<question>\" [--dfs] [--budget N] | path <a> <b> | explain <topic> | update | <question>"
+description: "fxmind — shared project memory — task, refine, create, refactor, judge, init, audit, learn, teach, memory health, pack, addon, graph, painel, query, path, explain, update"
+argument-hint: "task <implementation> | refine <demand> | create <resource> | refactor <resource> | judge [target] | init [scope] | audit [scope] | learn <topic> | teach <playbook> | memory health [fix] [topic] | pack add <source> | pack list | pack remove <id> | addon [new <what it does>] | graph | painel | query \"<question>\" [--dfs] [--budget N] | path <a> <b> | explain <topic> | update | <question>"
 ---
 
 # fxmind
@@ -25,6 +25,7 @@ Parse `$ARGUMENTS` (trim, case-insensitive). **Prefer Task for any code/config c
 | `teach <name>` | `.fxmind/modes/teach.md` — turn a task that worked into a playbook (surgical steps for repeated requests) |
 | `memory health [fix] [topic]` | `.fxmind/modes/memory-health.md` |
 | `pack add <source>` / `pack list` / `pack remove <id>` | `.fxmind/modes/pack.md` — knowledge packs from other repositories (runs the `fxmind pack` CLI) |
+| `addon`, `addon list`, `addon new <what it does>` | `.fxmind/modes/addon.md` — optional parts (skills + MCP servers), and how to write one |
 | `graph` | `.fxmind/modes/graph.md` — **just run `fxmind graph`** |
 | `painel` or `panel` | `.fxmind/modes/painel.md` — run `fxmind painel`, **stay in this chat** as host (no API key) |
 | `query "<question>"` [--dfs] [--budget N] | `.fxmind/modes/query.md` |

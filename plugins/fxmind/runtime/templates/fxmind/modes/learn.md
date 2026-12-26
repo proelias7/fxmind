@@ -13,22 +13,21 @@ Create **small, source-grounded atomic facts** linked to code symbols, not one l
 1. Read the preloaded FXMIND context and the smallest relevant topic hints in `.fxmind/policy/topic-catalog.md`. Call `fxmind_query` first to identify existing facts and avoid duplicates.
 2. Search only the matching source files and symbols. Prefer bounded FXMIND discovery tools; use grep only when coverage is missing. Never invent paths, names, events or behavior.
 3. Extract one behavior, event mapping, permission check, pitfall, rule or decision per fact. Make text concise and self-contained; do not copy secrets or whole files.
-4. For **each** fact, call MCP `fxmind_graph` with:
+4. Save them with one MCP `fxmind_learn` call:
    ```json
    {
-     "updateHtml": false,
-     "addFact": {
+     "facts": [{
        "topic": "garages",
        "kind": "behavior",
        "text": "The storage handler verifies player id and plate before storing a vehicle.",
        "path": "resources/example/garages/server.lua",
        "evidence": "if not userId or not plate then return false end",
        "symbols": ["canStoreVehicle"]
-     }
+     }]
    }
    ```
    This is a shape example, **not** a claim about the current repository. Supply actual source-relative path and an **exact substring** found in that source file. If evidence cannot be verified, **do not save** the fact.
-5. The MCP records evidence, file hash and line in `.fxmind/memory/atoms.json` (shared via git), rebuilds the atomic graph and refreshes the generated **Learned facts** block of `.fxmind/memory/_index.md`. It deduplicates and ignores stale facts when their source changes. A later `fxmind_query` retrieves just the matching snippets. Remind the user to commit `atoms.json` and `_index.md`.
+5. The MCP records evidence, file hash and line in `.fxmind/memory/atoms.json` (shared via git), and refreshes the generated **Learned facts** block of `.fxmind/memory/_index.md`. It deduplicates and ignores stale facts when their source changes. A later `fxmind_query` retrieves just the matching snippets. Remind the user to commit `atoms.json` and `_index.md`.
 6. If MCP is unavailable, do not manufacture a local memory file. Explain the limitation and use `fxmind memory index` when CLI access resumes.
 
 ## Constraints

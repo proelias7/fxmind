@@ -89,6 +89,29 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
 .runs li:first-child { border-top: 0; }
 .run-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* addons: rows split by hairlines; details open in place */
+.page-lead { margin: -14px 0 28px; color: var(--muted); }
+.addons, .addon-parts, .addon-tests { margin: 0; padding: 0; list-style: none; }
+.addon { padding: 18px 0; border-top: 1px solid var(--line); }
+.addon-head { display: flex; align-items: center; gap: 14px; }
+.addon-name { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.addon-name strong { font-size: 16px; }
+.addon-name small { color: var(--muted); font-size: 13.5px; }
+.addon-name .addon-meta { color: var(--faint); font: 12px var(--mono); overflow-wrap: anywhere; }
+.addon-body, .addon-panel, .addon-preview { display: grid; gap: 16px; }
+.addon-body { padding-top: 16px; }
+.addon-panel { margin-bottom: 32px; padding: 22px 0; border-top: 1px solid var(--line); }
+.addon-panel p, .addon-note { color: var(--muted); }
+.addon-source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+.addon-preview h2 { font-size: 21px; font-weight: 800; letter-spacing: -.03em; }
+.addon-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.addon-parts, .addon-tests { display: grid; gap: 8px; }
+.addon-parts li, .addon-tests li { display: flex; align-items: baseline; gap: 12px; min-width: 0; font-size: 13.5px; }
+.addon-parts span { flex: none; width: 36px; color: var(--faint); font-size: 12.5px; }
+.addon-parts code { font: 12.5px var(--mono); overflow-wrap: anywhere; }
+.addon-parts small { flex: none; color: var(--muted); }
+.addon-tests li > span:last-child { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
+
 /* settings: title on the left, controls on the right */
 .set { display: grid; grid-template-columns: 170px minmax(0, 1fr); gap: 24px; padding: 28px 0; border-top: 1px solid var(--line); }
 .set h2 { font-size: 16px; font-weight: 700; }
@@ -118,6 +141,11 @@ body { display: flex; flex-direction: column; min-height: 100dvh; }
   .page { padding: 28px 16px 120px; }
   .page-head h1 { font-size: 26px; }
   .flow, .set { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .page-head { flex-wrap: wrap; }
+  .addon-head { flex-wrap: wrap; }
+  .addon-name { flex-basis: 100%; }
+  .addon-head .switch { margin-left: auto; }
+  .addon-source { grid-template-columns: minmax(0, 1fr); }
   .runs li { flex-wrap: wrap; gap: 8px 10px; padding: 12px 0; }
   .run-name { flex: 1 1 100%; white-space: normal; }
   .row { grid-auto-flow: row; padding-bottom: 6px; }

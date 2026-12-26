@@ -63,6 +63,8 @@ Review the task diff for requested behavior, invariants, error paths and unneces
 
 Optional independent review (`fxmind_independent_review`) may be requested explicitly. It is never automatic or a prerequisite for completion.
 
-When the work is complete, call `fxmind_record_gate` with `gate: "C"` and the sessionId to release claimed files. No other review gate is required. Save reusable project knowledge when appropriately verified, without inventing observations.
+Before finishing, save what the task taught with `fxmind_learn` (one to three facts with file and evidence, or `nothing` with the reason). When the person corrected you on the way, `fxmind_record_correction` too.
+
+When the work is complete, call `fxmind_record_gate` with `gate: "C"` and the sessionId to release claimed files. No other review gate is required.
 
 Final reply: actual outcome, succinct checks and only relevant blockers.

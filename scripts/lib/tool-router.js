@@ -21,6 +21,7 @@ const CATALOG = Object.freeze([
   { id: "fxmind_db_status", purpose: "Inspect whether the project database connection is configured", cues: ["mysql", "banco", "database", "conexão", "conexao"] },
   { id: "fxmind_db_schema", purpose: "Read database table structure and columns", cues: ["schema", "tabela", "coluna", "sql"] },
   { id: "fxmind_fivem_status", purpose: "Inspect the status of the FiveM development server", cues: ["fivem", "servidor", "server", "rcon"] },
+  { id: "fxmind_fivem_audit_scan", purpose: "List what players can call in a FiveM resource and what protects it", cues: ["audit", "auditar", "auditoria", "exploit", "vulnerabilidade", "segurança", "seguranca"] },
   { id: "fxmind_fivem_console_tail", purpose: "Read recent FiveM server console output", cues: ["console", "log", "logs", "erro do servidor"] },
   { id: "fxmind_storage_status", purpose: "Inspect storage/S3 configuration without uploading", cues: ["storage", "s3", "r2", "bucket"] },
 ]);
@@ -45,6 +46,10 @@ const SIGNALS = Object.freeze([
   ["status", /status|estado|online|conex[ãa]o/i],
   ["playbook", /playbook|procedimento|receita/i],
 ]);
+
+// A request to change something starts in the code, even when it names a table or a log.
+const CHANGE = /(?:^|[^\p{L}])(?:implement|cri[ae]|adicion|add\b|refator|ajust|corrig|consert|arrum|mud[ae]|troc|salv|coloc|remov|fix\b|create\b|change\b)/iu;
+const GENERAL_IDS = new Set(["fxmind_query", "fxmind_search", "fxmind_read_file"]);
 
 function configForTools(options = {}) {
   const base = options.config || jevConfig(options.env, options.root);
@@ -74,6 +79,7 @@ function selectLocalTool(prompt, candidates, context = {}) {
   const raw = String(prompt || "").toLowerCase();
   const allowed = candidates.filter((item) => item.id !== "fxmind_read_file" || context.hasFileHit);
   if (!allowed.length) return { ok: true, tool: null, source: "local", confidence: "none", alternatives: [], reason: "no_eligible_tools" };
+  const specific = !CHANGE.test(raw) && allowed.some((item) => !GENERAL_IDS.has(item.id) && item.cues.some((term) => raw.includes(term)));
   const scores = allowed.map((item) => {
     let score = (item.id === "fxmind_query" ? 5 : item.id === "fxmind_search" ? 4 : 0);
     for (const term of item.cues) if (raw.includes(term)) score += term.includes(" ") ? 10 : 4;
@@ -84,7 +90,8 @@ function selectLocalTool(prompt, candidates, context = {}) {
     if (item.id === "fxmind_check_update" &&
         /(?:atuali(?:z|s)|update|vers[aã]o).{0,24}(?:fxmind|cli)|(?:fxmind|cli).{0,24}(?:atuali(?:z|s)|update|vers[aã]o)/.test(raw)) score += 18;
     if (context.memoriesPreloaded && item.id === "fxmind_query") score -= 20;
-    if (context.memoriesPreloaded && item.id === "fxmind_search") score += 5;
+    if (context.memoriesPreloaded && item.id === "fxmind_search" && !specific) score += 5;
+    if (specific && item.cues.some((term) => raw.includes(term)) && !GENERAL_IDS.has(item.id)) score += 6;
     if (context.searchAttempted && item.id === "fxmind_search") score -= 8;
     if (context.memoryQueryAttempted && item.id === "fxmind_query") score -= 9;
     if (context.hasFileHit && item.id === "fxmind_search") score -= 7;

@@ -25,7 +25,7 @@ Follow `.fxmind/modes/learn.md` for each selected module:
 
 - Query existing knowledge for that module before adding facts. Reuse valid facts and investigate stale claims instead of duplicating them.
 - Save a few independent, useful facts about confirmed behavior, contracts, permission checks or pitfalls. Each fact needs its real project-relative `path` and an exact source substring as `evidence`.
-- Use `fxmind_graph` with `updateHtml: false` and `addFact` (`topic`, `kind`, `text`, `path`, `evidence`; optional confirmed `symbols`/`events`). The tool validates evidence and persists the shared atomic memory. Do not write or replace the atoms JSON yourself.
+- Use `fxmind_learn` with `facts` (each `topic`, `kind`, `text`, `path`, `evidence`; optional confirmed `symbols`/`events`). The tool validates evidence and persists the shared atomic memory. Do not write or replace the atoms JSON yourself.
 - If MCP is disconnected but the CLI is available, the equivalent is `fxmind memory add --topic <topic> --text <fact> --path <path> --evidence <exact-source>`. Quote arguments for the actual shell. If neither is available, report learning as blocked; a reference document alone is not completed initialization.
 - Preserve existing Markdown memories, user decisions and other agents' facts. Never save credentials, secrets or personal data.
 

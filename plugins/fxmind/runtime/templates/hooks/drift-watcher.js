@@ -120,6 +120,8 @@ async function main() {
     noop();
   }
 
+  require("./lib/learn-pending.js").notePending(PROJECT_ROOT, rel);
+
   const result = driftForFile(PROJECT_ROOT, rel);
   if (result.hits.length === 0) {
     noop();

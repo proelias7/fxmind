@@ -65,6 +65,20 @@ test("user-level config is read by the runtime with project and process override
   assert.equal(jevConfig({}, root).apiKey, "project-key");
 });
 
+test("a key in jev.env turns Jev on by itself; a key elsewhere, or an explicit false, does not", (t) => {
+  const { root, file } = fixture(t);
+  fs.writeFileSync(file, 'FXMIND_JEV_API_KEY="fixture-key-only"\n');
+  const read = fs.readFileSync;
+  t.mock.method(fs, "readFileSync", (name, ...args) => read(name === CONFIG_FILE ? file : name, ...args));
+  assert.equal(jevStatus({}, root).active, true);
+  assert.equal(jevStatus({}, root).toolRoutingEnabled, false);
+  assert.equal(jevStatus({ FXMIND_JEV_ENABLED: "false" }, root).active, false);
+  fs.writeFileSync(file, 'FXMIND_JEV_ENABLED=false\nFXMIND_JEV_API_KEY="fixture-key-only"\n');
+  assert.equal(jevStatus({}, root).active, false);
+  fs.writeFileSync(file, "");
+  assert.equal(jevStatus({ TYPESAFE_API_KEY: "env-key" }, root).active, false);
+});
+
 test("refuses to write credentials to a file already tracked by git", (t) => {
   const { root, file } = fixture(t);
   fs.writeFileSync(file, "FXMIND_JEV_ENABLED=false\n");

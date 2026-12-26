@@ -3158,6 +3158,11 @@ describe('dashboard', () => {
     expect(parseHandoffAnswer('maybe')).toBeNull()
   })
 
+  test('parseVerdict reads a verdict Haiku closed with a stray quote', () => {
+    const broken = '{"model":"opus","effort":"high","sure":0.6,"why":"Large multi-file refactor","}'
+    expect(parseVerdict(broken)).toEqual({ model: 'opus', effort: 'high', sure: 0.6, why: 'Large multi-file refactor' })
+    expect(parseVerdict('{"model":"opus","}')).toBeUndefined()
+  })
   test('parseVerdict keeps only a real handoff reason', () => {
     const base = '"model":"opus","effort":"high","why":"x"'
     expect(parseVerdict(`{${base},"handoff":"Task done"}`)?.handoff).toBe('Task done')
@@ -3621,6 +3626,27 @@ describe('updates', () => {
     await pastSetup(ui)
     await ui.press({ key: 'dash-settings' })
     expect(await drawn(ui)).not.toContain('Star')
+    await ui.unmount()
+  })
+
+  test('the panel lines up: both bins centre on the word, the first effort word starts with the button labels', DESK, async ($, on) => {
+    world(on, { installed: '1.0.1', latest: '1.0.1' })
+    await start($)
+    await settle()
+    const ui = await $.ui.mount({ plugin: 'fxmind', surface: 'desktop', ...BAND })
+    await pastSetup(ui)
+    await ui.press({ key: 'dash-settings' })
+    type Node = { props?: Record<string, unknown>; children?: Node[] }
+    const at = (n: Node, key: string): Node | undefined => n?.props?.key === key ? n : (n?.children ?? []).map(c => at(c, key)).find(Boolean)
+    const tree = (await ui.drawn()) as Node
+    const bins = at(tree, 'settings-uninstall-bin')?.children ?? []
+    expect(bins.length).toBe(2)
+    for (const bin of bins) expect(bin.props).toMatchObject({ top: 0, bottom: 0, alignItems: 'center' })
+    const pad = at(tree, 'cheap')?.props?.paddingLeft as number
+    expect(pad).toBeGreaterThan(1)
+    expect(at(tree, 'settings-close-box')?.props?.marginX).toBe(-pad)
+    // A boxed button is about 8 px taller than its row, and a gap of 1 is about 10 px.
+    expect(at(tree, 'settings-body')?.props?.gap as number).toBeGreaterThan(1)
     await ui.unmount()
   })
 
