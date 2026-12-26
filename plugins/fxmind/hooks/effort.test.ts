@@ -3158,6 +3158,11 @@ describe('dashboard', () => {
     expect(parseHandoffAnswer('maybe')).toBeNull()
   })
 
+  test('parseVerdict reads a verdict Haiku closed with a stray quote', () => {
+    const broken = '{"model":"opus","effort":"high","sure":0.6,"why":"Large multi-file refactor","}'
+    expect(parseVerdict(broken)).toEqual({ model: 'opus', effort: 'high', sure: 0.6, why: 'Large multi-file refactor' })
+    expect(parseVerdict('{"model":"opus","}')).toBeUndefined()
+  })
   test('parseVerdict keeps only a real handoff reason', () => {
     const base = '"model":"opus","effort":"high","why":"x"'
     expect(parseVerdict(`{${base},"handoff":"Task done"}`)?.handoff).toBe('Task done')

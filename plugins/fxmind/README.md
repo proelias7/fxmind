@@ -69,7 +69,7 @@ fxmind keeps its data on your machine and in your repository. Below is every pla
   - on Windows with the FiveM pack, fxpilot is downloaded from `github.com/proelias7/fxpilot` releases and **updates itself** to the latest release (checked at most every 6 hours, SHA-256 checked against the release manifest). `FXPILOT_AUTO_UPDATE=0` keeps the version pinned in the plugin.
 - **Jev on TypeSafe (optional, off by default):** nothing goes to TypeSafe unless `judge` is `auto` (the default) or `jev` and you give a TypeSafe API key (the `typesafeKey` option or `TYPESAFE_API_KEY`; `~/.fxmind/jev.env` when `judge` is `jev` or the key was pasted in the setup guide). Then:
   - the mod sends `https://api.typesafe.ai` (or `JEV_URL` if you set it) the next message (first 4,000 characters), the end of the recent conversation (your last message, up to 400 characters, and the end of Claude's last reply, up to 2,000), and the current model and effort, to pick the effort;
-  - the MCP server, only with `FXMIND_JEV_ENABLED` set, sends the task text (up to 900 characters) to classify the task and, with `FXMIND_JEV_MEMORY_ENABLED` also set, up to three memory topic names (never the memory body or source code) to rank them.
+  - the MCP server, only with `FXMIND_JEV_ENABLED` set, sends the task text (up to 900 characters) to classify the task.
 - **Services you configure:** MCP tools for MySQL, S3-compatible storage or a local FiveM server's RCON connect only to the hosts you put in your project's configuration. The web panel talks to Trello, PortSpace or the AI providers and CLIs only when you set them up there or run them from it.
 
 No telemetry or analytics is collected or sent anywhere.

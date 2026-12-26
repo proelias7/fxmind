@@ -6,7 +6,7 @@ Two packs ship today: **FiveM** (vRP, QBCore, Qbox, ESX, NUI) and **Web** (React
 
 **Built for teams of agents:** every agent (Cursor, Claude Code, Codex, Gemini, OpenCode, Copilot) and every teammate reads and writes the same project memory. Learned facts live in `.fxmind/memory/` and are committed with the code, writes from parallel agents are serialized with a file lock, and parallel tasks claim their paths before editing.
 
-**Optional Jev integration:** semantic task classification and optional memory ordering, disabled by default. See [docs/jev-optional.md](docs/jev-optional.md) for private API key configuration and testing.
+**Optional Jev integration:** semantic task classification and tool tie-breaks, disabled by default. See [docs/jev-optional.md](docs/jev-optional.md) for private API key configuration and testing.
 
 ---
 

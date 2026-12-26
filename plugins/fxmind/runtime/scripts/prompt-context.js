@@ -120,7 +120,7 @@ async function buildPromptContextAsync(root, rawPrompt, options = {}) {
   const plan = await playbooks.planTaskAsync(root, prompt, { playbooks: options.playbooks });
   if (plan.playbook) return buildPromptContext(root, prompt, { ...options, plan });
   const tools = require("./fxmind-tools");
-  const queryResult = await tools.queryGraphAsync(root, prompt, {
+  const queryResult = tools.queryGraph(root, prompt, {
     budget: options.budget || plan.profile?.budget || DEFAULT_BUDGET,
     priority: plan.profile?.priority,
     code: false,

@@ -982,7 +982,7 @@ async function dispatchTool(name, args, ctx = {}) {
     }
 
     case "fxmind_query":
-      return tools.queryGraphAsync(root, args.question || "", {
+      return tools.queryGraph(root, args.question || "", {
         dfs: Boolean(args.dfs),
         budget: Number(args.budget) || 1500,
       });
