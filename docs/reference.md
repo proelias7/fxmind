@@ -216,7 +216,7 @@ fxmind audit scan garages      # one resource, by folder name or path
 fxmind audit scan --all        # every resource, the ones to audit first on top
 ```
 
-A script reads the Lua and lists every entry point a player can call (net events, `Tunnel.bindInterface` functions, callbacks, commands) with permission, cooldown, database use and unchecked parameters, plus risky patterns: keys the player can read, sends to everyone, loops that never rest, hidden code, NUI problems. It follows helper functions of the resource. No tokens are spent; `/fxmind audit` starts from it (MCP `fxmind_fivem_audit_scan`) and confirms each signal in the code.
+A script reads the Lua and JavaScript of a resource and lists every entry point a player can call (net events, `Tunnel.bindInterface` functions, callbacks, commands) with permission, cooldown, database use and unchecked parameters, plus risky patterns: keys the player can read, sends to everyone, loops that never rest, hidden code, NUI problems. It follows helper functions of the resource, and its own shortcuts to register events. When a script of the manifest was not read (TypeScript, escrow, missing file), the scan opens with `INCOMPLETE AUDIT` and the list. It also compares the calls with the rest of the project and lists the ones to something nobody defines: functions of `vRP` and other Proxy/Tunnel interfaces, exports and global functions (items are not checked: they usually live in the database). No tokens are spent; `/fxmind audit` starts from it (MCP `fxmind_fivem_audit_scan`) and confirms each signal in the code.
 
 ## Addons
 

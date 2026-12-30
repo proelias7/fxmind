@@ -496,7 +496,7 @@ const TOOL_DEFS = [
   {
     name: "fxmind_fivem_audit_scan",
     description:
-      "First step of a FiveM audit, by script: every entry point a player can call in a resource (events, Tunnel, callbacks, commands) with permission, cooldown and database use, plus risky patterns and NUI problems, worst first with file:line. Signals to confirm by reading the lines, not findings. Use it instead of grepping. Without resource: every resource of the server, the ones to audit first on top.",
+      "First step of a FiveM audit, by script (Lua and JavaScript): every entry point a player can call in a resource (events, Tunnel, callbacks, commands) with permission, cooldown and database use, calls to functions that do not exist, risky patterns and NUI problems, worst first with file:line. Opens with INCOMPLETE AUDIT when a script was not read. Signals to confirm by reading the lines, not findings. Use it instead of grepping. Without resource: every resource of the server, the ones to audit first on top.",
     inputSchema: {
       type: "object",
       properties: {
@@ -1106,7 +1106,7 @@ async function dispatchTool(name, args, ctx = {}) {
     case "fxmind_fivem_audit_scan": {
       const scan = require("./fivem-audit-scan");
       const options = Number(args.limit) > 0 ? { limit: Number(args.limit) } : {};
-      return { ok: true, text: args.resource ? scan.formatScan(scan.scanResource(scan.resolveResource(root, String(args.resource))), options) : scan.formatRanking(root, options) };
+      return { ok: true, text: args.resource ? scan.formatScan(scan.auditResource(root, String(args.resource)), options) : scan.formatRanking(root, options) };
     }
 
     case "fxmind_fivem_cmd":

@@ -102,7 +102,7 @@ function callArgs(tokens, open) {
   return args;
 }
 
-/** Every call: { name, line, open, args }. `f "x"` and `f{...}` count too (args as one range). */
+/** Every call: { name, line, at, start, open, args }. `f "x"` and `f{...}` count too (args as one range). */
 function calls(tokens) {
   const out = [];
   for (let i = 0; i < tokens.length; i += 1) {
@@ -113,7 +113,7 @@ function calls(tokens) {
     if (!paren && next.t !== "str" && !(next.t === "op" && next.v === "{")) continue;
     const { name, start } = nameEndingAt(tokens, i);
     if (tokens[start - 1]?.v === "function") continue;
-    out.push({ name, line: tokens[i].line, at: i, open: i + 1, args: paren ? callArgs(tokens, i + 1) : [{ from: i + 1, to: next.t === "str" ? i + 2 : closeBracket(tokens, i + 1) + 1 }] });
+    out.push({ name, line: tokens[i].line, at: i, start, open: i + 1, args: paren ? callArgs(tokens, i + 1) : [{ from: i + 1, to: next.t === "str" ? i + 2 : closeBracket(tokens, i + 1) + 1 }] });
   }
   return out;
 }
