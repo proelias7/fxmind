@@ -14,7 +14,7 @@ const runtime = require("./runtime");
 
 const PLUGIN_ROOT = runtime.PLUGIN_ROOT;
 
-const { isProject, projectsBelow, findProject } = require("../runtime/scripts/lib/plugin-project");
+const { isProject, projectAbove, projectsBelow, findProject } = require("../runtime/scripts/lib/plugin-project");
 
 function projectRoot(env = process.env, cwd = process.cwd()) {
   let selected = env.FXMIND_TARGET || env.CLAUDE_PROJECT_DIR;
@@ -32,6 +32,11 @@ function projectRoot(env = process.env, cwd = process.cwd()) {
     throw new Error("FXMIND_TARGET must be the target project, not the plugin installation.");
   }
   if (isProject(root)) return root;
+  // The host's folder (not an explicit target) may be a subfolder of the project.
+  if (!env.FXMIND_TARGET && env.CLAUDE_PROJECT_DIR) {
+    const above = projectAbove(root);
+    if (above && above !== PLUGIN_ROOT) return above;
+  }
   const below = projectsBelow(root).filter((dir) => dir !== PLUGIN_ROOT);
   if (below.length === 1) return below[0];
   throw new Error(below.length
@@ -43,18 +48,42 @@ function expectedRuntimeVersion() {
   return runtime.bundledVersion() || null;
 }
 
+/** `${NAME}` and `${NAME:-default}` as Claude Code expands them in .mcp.json; null when one cannot be resolved. */
+function expandVars(value, env) {
+  let unset = false;
+  const out = value.replace(/\$\{([A-Za-z_]\w*)(?::-([^}]*))?\}/g, (all, name, fallback) => {
+    if (env[name] !== undefined) return env[name];
+    if (fallback !== undefined) return fallback;
+    unset = true;
+    return all;
+  });
+  return unset || out.includes("${") ? null : out;
+}
+
+/** A `node <absolute script>` entry whose script is gone (what `npm rm -g fxmind` leaves behind). */
+function isDeadEntry(entry, env) {
+  if (!/^node(\.exe)?$/i.test(path.win32.basename(String(entry.command || "")))) return false;
+  const first = Array.isArray(entry.args) ? entry.args[0] : null;
+  const script = typeof first === "string" ? expandVars(first, env) : null;
+  if (script === null) return false;
+  if (!path.isAbsolute(script) && !path.win32.isAbsolute(script)) return false;
+  return !fs.existsSync(script);
+}
+
 /**
  * True when this plugin copy must not serve tools because the project already
  * registers its own fxmind MCP in .mcp.json, which Claude Code loads on local
  * machines (terminal, desktop, Remote Control). Cloud sessions do not load a
- * repository's .mcp.json, so there the plugin serves. FXMIND_PLUGIN_MCP=1 forces it.
+ * repository's .mcp.json, so there the plugin serves. It also serves when that entry
+ * is certainly dead. FXMIND_PLUGIN_MCP=1 forces it.
  */
 function shouldStandDown(target, env = process.env) {
   if (env.FXMIND_PLUGIN_MCP === "1") return false;
   if (env.CLAUDE_CODE_REMOTE === "true") return false;
   try {
     const config = JSON.parse(fs.readFileSync(path.join(target, ".mcp.json"), "utf8"));
-    return Boolean(config && config.mcpServers && config.mcpServers.fxmind);
+    const entry = config && config.mcpServers && config.mcpServers.fxmind;
+    return Boolean(entry) && !isDeadEntry(entry, env);
   } catch {
     return false;
   }

@@ -1230,6 +1230,21 @@ function recordGate(targetRoot, gate, value = true, extra = {}) {
   return withUserReply(data, letter);
 }
 
+/** What a gate caller (MCP or `fxmind gate`) gets back; a completed Gate C also runs the learning check. */
+function gateResult(targetRoot, gate, data) {
+  if (data?.error === "multiple_active_sessions") {
+    return data;
+  }
+  if (gate === "C" && data?.gates?.C?.complete) {
+    let learning;
+    try { learning = require("./lib/learning").afterGate(targetRoot, data); }
+    catch { learning = { status: "skipped", reason: "learning_check_failed" }; } // never fails a recorded Gate C
+    appendMetric(targetRoot, { event: "learning_check", status: learning.status, reason: learning.reason || null });
+    return { ok: true, ...data, learning };
+  }
+  return { ok: true, ...data };
+}
+
 function claimPaths(targetRoot, paths, extra = {}) {
   return taskSessions.claimPaths(targetRoot, paths, extra);
 }
@@ -1274,6 +1289,7 @@ module.exports = {
   gateStatus,
   startTask,
   recordGate,
+  gateResult,
   USER_REPLY_STYLE,
   claimPaths,
   releasePaths,

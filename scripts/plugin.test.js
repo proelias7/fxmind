@@ -202,3 +202,50 @@ test("the account ZIP has the plugin at its root and no bin/", () => {
   assert.equal(buf.readUInt32LE(0), 0x04034b50);
   assert.equal(zlib.inflateRawSync(buf.subarray(30 + 5, 30 + 5 + buf.readUInt32LE(18))).toString(), "hi");
 });
+
+test("launchers accept a subfolder of the project from CLAUDE_PROJECT_DIR, not from FXMIND_TARGET", () => {
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-plugin-sub-"));
+  try {
+    const sub = path.join(temp, "resources", "garage");
+    fs.mkdirSync(sub, { recursive: true });
+    fs.mkdirSync(path.join(temp, ".fxmind"));
+    fs.writeFileSync(path.join(temp, ".fxmind", "packs.json"), '{"packs":[]}');
+    for (const mod of [launcher, require("../plugins/fxmind/scripts/plugin-mcp")]) {
+      assert.equal(mod.projectRoot({ CLAUDE_PROJECT_DIR: sub }), path.resolve(temp));
+      assert.throws(() => mod.projectRoot({ FXMIND_TARGET: sub }), /No fxmind in the selected project/);
+    }
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});
+
+test("the bundled launcher does not stand down for a dead project entry", () => {
+  const bundled = require("../plugins/fxmind/scripts/plugin-mcp");
+  const temp = fs.mkdtempSync(path.join(os.tmpdir(), "fxmind-plugin-dead-"));
+  try {
+    const gone = path.join(temp, "gone", "mcp-server.js");
+    const alive = path.join(temp, "mcp-server.js");
+    fs.writeFileSync(alive, "");
+    const standsDown = (fxmind, env = {}) => {
+      fs.writeFileSync(path.join(temp, ".mcp.json"), JSON.stringify({ mcpServers: { fxmind } }));
+      return bundled.shouldStandDown(temp, env);
+    };
+    assert.equal(standsDown({ command: "node", args: [gone] }), false);
+    assert.equal(standsDown({ command: "C:\\nodejs\\NODE.EXE", args: ["C:\\gone\\fxmind\\mcp-server.js"] }), false);
+    assert.equal(standsDown({ command: "node", args: [alive] }), true);
+    const installed = { command: "node", args: ["${APPDATA}/npm/node_modules/fxmind/scripts/mcp-server.js"] };
+    assert.equal(standsDown(installed, { APPDATA: temp }), false, "Windows entry left after npm rm -g");
+    fs.mkdirSync(path.join(temp, "npm", "node_modules", "fxmind", "scripts"), { recursive: true });
+    fs.writeFileSync(path.join(temp, "npm", "node_modules", "fxmind", "scripts", "mcp-server.js"), "");
+    assert.equal(standsDown(installed, { APPDATA: temp }), true);
+    assert.equal(standsDown(installed), true, "unset variable");
+    const fallback = { command: "node", args: ["${FXMIND_DIR:-" + path.join(temp, "gone") + "}/mcp-server.js"] };
+    assert.equal(standsDown(fallback), false);
+    assert.equal(standsDown(fallback, { FXMIND_DIR: temp }), true);
+    assert.equal(standsDown({ command: "node", args: ["scripts/mcp-server.js"] }), true);
+    assert.equal(standsDown({ command: "npx", args: [gone] }), true);
+    assert.equal(standsDown({ command: "fxmind-mcp" }), true);
+  } finally {
+    fs.rmSync(temp, { recursive: true, force: true });
+  }
+});

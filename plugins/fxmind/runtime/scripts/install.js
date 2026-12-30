@@ -152,6 +152,11 @@ async function main() {
     process.exit(runHooksCli(argv.slice(1)));
   }
 
+  if (argv[0] === "gate") {
+    process.exitCode = require("./lib/gate-cli").runGateCli(argv.slice(1));
+    return;
+  }
+
   if (argv[0] === "memory") {
     const sub = argv[1] || "validate";
     if (sub === "validate" || sub === "validate-memories") {

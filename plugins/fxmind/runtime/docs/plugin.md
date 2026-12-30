@@ -23,6 +23,8 @@ This repository is also a plugin marketplace. `plugins/fxmind/` is the bundle it
 
 Nothing runs twice during a migration: the plugin's MCP stands down (lists no tools) while the project's `.mcp.json` registers `fxmind` on a local machine, and its hooks stand down while the project or `~/.claude/settings.json` still has fxmind's hooks. To move a machine to the plugin only: remove `fxmind` from the project's `.mcp.json`, remove fxmind's hooks from `settings.json`, then `npm rm -g fxmind`. `FXMIND_PLUGIN_MCP=1` / `FXMIND_PLUGIN_HOOKS=1` force the plugin's server / hooks.
 
+The plugin's MCP does serve when that `.mcp.json` entry runs `node` on an absolute script path that no longer exists, after expanding `${VAR}` and `${VAR:-default}` (left after `npm rm -g fxmind`). Opened in a subfolder of a project (`CLAUDE_PROJECT_DIR`), it uses that project; an explicit `FXMIND_TARGET` must name the project itself. If the MCP does not connect at all, gates can still be recorded with `fxmind gate a|b|c`; the edit hook prints the exact command.
+
 - Claude Code: `/plugin install fxmind --marketplace proelias7/fxmind`
 - Codex: `codex plugin marketplace add proelias7/fxmind`, then `codex plugin add fxmind@fxmind`
 

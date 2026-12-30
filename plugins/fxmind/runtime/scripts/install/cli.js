@@ -86,6 +86,7 @@ Without global install:
   ${npxInstall("hooks install-git")}  Install git pre-commit drift check only
   ${npxInstall("hooks uninstall-mcp")} Remove fxmind MCP entries for installed agents
   ${npxInstall("hooks status")}       Show installed hooks
+  ${npxInstall("gate a|b|c")}         Record Task gates without the MCP (also start|status|claim|release)
   ${npxInstall("memory validate")}    Validate memory frontmatter + duplicates
   ${npxInstall("memory migrate")}     Build atomic code/memory index (preserves Markdown)
   ${npxInstall("memory add --topic T --text F --path P --evidence E")}   Save source-grounded atomic fact

@@ -1055,17 +1055,7 @@ async function dispatchTool(name, args, ctx = {}) {
         playbookVerified: args.playbook_verified === true,
         ...sessionExtra(args),
       });
-      if (data?.error === "multiple_active_sessions") {
-        return data;
-      }
-      if (gate === "C" && data?.gates?.C?.complete) {
-        let learning;
-        try { learning = require("./lib/learning").afterGate(root, data); }
-        catch { learning = { status: "skipped", reason: "learning_check_failed" }; } // never fails a recorded Gate C
-        tools.appendMetric(root, { event: "learning_check", status: learning.status, reason: learning.reason || null });
-        return { ok: true, ...data, learning };
-      }
-      return { ok: true, ...data };
+      return tools.gateResult(root, gate, data);
     }
 
     case "fxmind_claim_paths":
