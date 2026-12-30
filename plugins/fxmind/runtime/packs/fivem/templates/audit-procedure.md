@@ -35,14 +35,16 @@ If **`.fxmind/reference.md`** exists at project root → read for project-specif
 
 1. Resolve target resource folder from `$ARGUMENTS` or user `@` mention
 2. Read **`fxmanifest.lua`** — enumerate **all** script paths
-3. Read **every** `server/**/*.lua`, `client/**/*.lua`, `shared/**/*.lua`, and NUI scripts listed in the manifest
+3. Read **every** client, server and shared script the manifest lists, in **Lua and JavaScript** (`.js` runs on the server and in the game too), and the NUI scripts
 4. Do **not** stop at the file the user mentioned unless they explicitly scoped to that file only
-5. **Run the scanner**: MCP `fxmind_fivem_audit_scan` with the resource (or `fxmind audit scan <resource>`). It lists every client-callable endpoint (events, each `Tunnel.bindInterface` function, callbacks, commands) with permission, cooldown, database use and the parameters not checked, and the risky patterns (`-1` broadcasts, loops that never rest, keys the player can read, hidden code, NUI N-a/N-c/N-d). It follows helper functions inside the resource. No target given: call it without a resource and audit the first ones of the ranking.
+5. **Run the scanner**: MCP `fxmind_fivem_audit_scan` with the resource (or `fxmind audit scan <resource>`). It lists every client-callable endpoint (events, each `Tunnel.bindInterface` function, callbacks, commands) with permission, cooldown, database use and the parameters not checked, and the risky patterns (`-1` broadcasts, loops that never rest, keys the player can read, hidden code, NUI N-a/N-c/N-d). It reads Lua and JavaScript, and follows helper functions and shortcuts of the resource (`net("name", ms, fn)` around `onNet`). No target given: call it without a resource and audit the first ones of the ranking.
 
    - Its endpoint table **is** the inventory for Pass 2b and Pass 4. Do not grep for endpoints again.
    - Each row is a signal. **Read the cited lines** and report it as confirmed or discarded with the reason; a check done in another resource (an export) is not seen by the script.
    - Read the rows without a signal too when they give value, change data or are admin actions: business rules (price, ownership, amounts) only a reader can judge.
-   - Files it reports as not readable or not in the manifest go to the report as not audited.
+   - **`INCOMPLETE AUDIT` on top of the scan**: read the listed scripts by hand when they can be read (TypeScript). What is left (escrow, missing file) goes to the **top of the report**, before the summary: "Auditoria incompleta: N de M scripts não lidos", with the list and the reason. Never call a resource clean while a script was not read.
+   - **Calls to something that does not exist**: functions of `vRP` and other Proxy/Tunnel interfaces, exports and global functions that no file defines. Confirm each one (the call may be behind an `if`, or in code nobody reaches) and report what breaks when that line runs. `Calls not checked` says what the script could not decide; items are never checked.
+   - Files not in the manifest go to the report as not audited.
 
 6. Grep what the scanner does not cover:
 
@@ -250,13 +252,14 @@ Create **`.fxmind/audits/`** if missing. Save to **`.fxmind/audits/<resource-nam
 
 Use this structure — **required sections:**
 
+0. When the scan was incomplete: "Auditoria incompleta", with every script that was not read and why. First thing in the report
 1. Summary table — **counts must equal findings rows**
 2. **Client-callable endpoint matrix** (Pass 4) — every endpoint; admin/manager marked as class
 3. **View cache matrix** (rows V-a–V-k: Found / N/A)
 4. **NUI matrix** (rows N-a–N-d: Found / N/A) — when `ui_page` present
 5. **Endpoint flow / broadcast matrix** (Pass 2b + §1.6.1) — every endpoint + `-1` send reviewed, with response KB estimate
 6. **Globals table** (Symbol | Declared | Used in | Verdict)
-7. Findings tables: Security, Performance (V-a…V-j + E-a…E-g), Patterns, NUI (N-a…N-d + callbacks)
+7. Findings tables: Security, Performance (V-a…V-j + E-a…E-g), Patterns, NUI (N-a…N-d + callbacks), and calls to something that does not exist (what breaks, and when)
 8. **Correction plan** — phased; severity must match findings
 9. **Files reviewed** — **only** manifest script paths (+ NUI if scoped); line count each
 10. **Pass 6 + Pass 7 self-check** — all boxes ticked (§2.4 + §2.5)
