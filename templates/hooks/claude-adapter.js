@@ -18,14 +18,28 @@ const { spawnSync } = require("child_process");
 
 const SCRIPTS = { pre: "gate-guard.js", post: "drift-watcher.js" };
 
-/** Claude's answer for a Cursor hook result, or null for "say nothing". */
-function translate(event, cursor, input = {}) {
+/** The terminal way to record gates, for a session whose fxmind MCP server did not connect. */
+function terminalFallback(root) {
+  let cli = null;
+  try { cli = require("./lib/fxmind-cli.js").locateCli(); } catch { /* plain `fxmind` below */ }
+  const slash = (p) => p.replace(/\\/g, "/"); // works in Git Bash and PowerShell
+  const fx = cli ? `node "${slash(cli)}"` : "fxmind";
+  return "\n\nIf this session has no fxmind MCP tools (server not connected), do not stop and do not write the gates files: " +
+    "do what each gate asks, then record it in the terminal: " +
+    `\`${fx} gate a --target "${slash(root)}" --note "<scope, done, checks>"\`, ` +
+    "then `gate b` the same way with what you read, retry the edit, and after the checks close with `gate c`. " +
+    'With several active tasks, `gate start` prints a sessionId: pass `--session <id>` and first run `gate claim "<file>"`.';
+}
+
+/** Claude's answer for a Cursor hook result, or null for "say nothing". With `root`, a deny also gets the fallback. */
+function translate(event, cursor, input = {}, root = null) {
   if (!cursor || typeof cursor !== "object") return null;
   if (event === "pre") {
     if (cursor.permission !== "ask" && cursor.permission !== "deny") return null;
     // deny, not ask: an approved prompt would let the edit skip the gates.
     return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny",
-      permissionDecisionReason: cursor.agent_message || cursor.user_message || "fxmind gate" } };
+      permissionDecisionReason: (cursor.agent_message || cursor.user_message || "fxmind gate") +
+        (root ? terminalFallback(root) : "") } };
   }
   if (event === "post") {
     return cursor.additional_context
@@ -65,7 +79,7 @@ function main() {
   });
   let cursor = null;
   try { cursor = JSON.parse(run.stdout || "null"); } catch { return; }
-  const out = translate(event, cursor, input);
+  const out = translate(event, cursor, input, root);
   if (out) process.stdout.write(JSON.stringify(out));
 }
 

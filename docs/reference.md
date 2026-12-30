@@ -391,6 +391,15 @@ fxmind hooks install       # hooks + MCP + auto-task rule + gitignore
 fxmind hooks uninstall
 ```
 
+**Gates without the MCP:** if the fxmind MCP server did not connect, record the gates in the terminal. The Claude Code hook prints the exact command when it blocks an edit.
+
+```bash
+fxmind gate a --note "scope, done, checks"   # then b, edit, and c after the checks
+fxmind gate status                           # also: start, claim <path>, release <path>
+```
+
+It uses the project the current folder is in (`--target <dir>` overrides) and `--session <id>` (or `FXMIND_SESSION_ID`) when several tasks are active.
+
 Useful env vars: `FXMIND_AUTO_TASK=0`, `FXMIND_GATE_WARN=1`, `FXMIND_GRAPH_NO_AUTO=1`, `FXMIND_NO_UPDATE_CHECK=1`.
 
 ---

@@ -12,7 +12,7 @@ const { spawn } = require("node:child_process");
 const PLUGIN_ROOT = path.resolve(__dirname, "..");
 const REQUIRED_MODULES = ["mysql2", "sharp", "@aws-sdk/client-s3", "dotenv"];
 
-const { isProject, projectsBelow, findProject } = require("./lib/plugin-project");
+const { isProject, projectAbove, projectsBelow, findProject } = require("./lib/plugin-project");
 
 function projectRoot(env = process.env, cwd = process.cwd()) {
   let selected = env.FXMIND_TARGET || env.CLAUDE_PROJECT_DIR;
@@ -30,6 +30,11 @@ function projectRoot(env = process.env, cwd = process.cwd()) {
     throw new Error("FXMIND_TARGET must be the target project, not the plugin installation.");
   }
   if (isProject(root)) return root;
+  // The host's folder (not an explicit target) may be a subfolder of the project.
+  if (!env.FXMIND_TARGET && env.CLAUDE_PROJECT_DIR) {
+    const above = projectAbove(root);
+    if (above && above !== PLUGIN_ROOT) return above;
+  }
   const below = projectsBelow(root).filter((dir) => dir !== PLUGIN_ROOT);
   if (below.length === 1) return below[0];
   throw new Error(below.length
