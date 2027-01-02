@@ -97,3 +97,11 @@ it("the panel survives a malformed URL, refuses other hosts and cannot be framed
   assert.equal(home.headers["x-frame-options"], "DENY");
   assert.equal((await get("/", { Host: "evil.com" })).statusCode, 403);
 });
+
+it("OpenCode gets a multi-line request through stdin, which a Windows shim does not cut", () => {
+  const { buildJudgeArgs } = require("./lib/panel-cli");
+  const body = "first line\nsecond line";
+  const { args, stdinPrompt } = buildJudgeArgs("opencode", { root: "/p", body, accessArgs: [], execOpts: { model: "a/b" } });
+  assert.deepEqual(args, ["run", "--format", "json", "--model", "a/b"]);
+  assert.equal(stdinPrompt, body);
+});
