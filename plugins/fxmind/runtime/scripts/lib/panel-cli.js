@@ -1566,8 +1566,7 @@ function buildJudgeArgs(cliId, { root, body, accessArgs, execOpts, readOnly = fa
     const args = ["run", "--format", "json", ...accessArgs];
     if (execOpts.model) args.push("--model", execOpts.model);
     if (execOpts.variant) args.push("--variant", execOpts.variant);
-    args.push(trimmed);
-    return { args, stdinPrompt: null };
+    return { args, stdinPrompt: trimmed };
   }
   if (cliId === "codex") {
     const args = ["exec", "--cd", root, "--json", ...accessArgs];
@@ -2162,16 +2161,14 @@ async function runThreadDirect(threadId, options = {}) {
       `${workspaceInstruction(root)}\n\n${
         prompt || "Use the attached FxMind context file and help with this project."
       }`;
-    args = ["run", "--dir", root, "--format", "json", ...accessArgs];
+    // OpenCode runs in cwd; the installed CLI no longer accepts --dir.
+    args = ["run", "--format", "json", ...accessArgs];
     if (execOpts.model) args.push("--model", execOpts.model);
     if (execOpts.variant) args.push("--variant", execOpts.variant);
     if (raw._cliSession) args.push("--session", raw._cliSession);
-    // OpenCode treats positionals after --file as file paths; message must come first.
-    args.push(
-      `${userMessage}\n\n## Thread transcript\n${transcript(raw)}`,
-      "--file",
-      contextFile.replace(/\\/g, "/"),
-    );
+    // Stdin, never argv: see the note on `.cmd` shims in the claude branch.
+    stdinPrompt = `${userMessage}\n\n## Thread transcript\n${transcript(raw)}`;
+    args.push("--file", contextFile.replace(/\\/g, "/"));
     for (const img of imagePaths) {
       args.push("--file", img.path.replace(/\\/g, "/"));
     }
