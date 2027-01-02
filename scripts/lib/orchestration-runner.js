@@ -11,6 +11,7 @@ const { spawn, execFileSync } = require("child_process");
 const path = require("path");
 const { readPanelConfig } = require("./panel-api");
 const panelCli = require("./panel-cli");
+const { cmdShimArgs } = require("./cmd-shim");
 const panelProviders = require("./panel-providers");
 const stream = require("./panel-cli-stream");
 
@@ -78,7 +79,7 @@ function spawnRunnerProcess(bin, args, cwd, env, needsStdin) {
     stdio: needsStdin ? ["pipe", "pipe", "pipe"] : ["ignore", "pipe", "pipe"],
   };
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
-    return spawn("cmd.exe", ["/d", "/s", "/c", bin, ...args], opts);
+    return spawn("cmd.exe", cmdShimArgs(bin, args), { ...opts, windowsVerbatimArguments: true });
   }
   return spawn(bin, args, opts);
 }

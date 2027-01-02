@@ -1,6 +1,6 @@
 {
   "name": "fxmind",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "description": "Shared project memory and knowledge packs for teams of AI agents — domain skills (FiveM, Web), shared .fxmind/ memory, task gates and /fxmind commands",
   "bin": {
     "fxmind": "./scripts/install.js",
@@ -12,7 +12,7 @@
   },
   "optionalDependencies": {
     "@aws-sdk/client-s3": "3.1151.0",
-    "mysql2": "^3.23.0",
+    "mysql2": "^3.27.0",
     "sharp": "0.35.5"
   },
   "keywords": [

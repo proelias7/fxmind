@@ -231,7 +231,11 @@ function readPanelConfig() {
 }
 
 function writePanelConfig(data) {
-  writeJson(panelConfigPath(), data);
+  // It holds integration keys: only this user may read it (a file from an older version is fixed too).
+  const file = panelConfigPath();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  try { fs.chmodSync(file, 0o600); } catch { /* first write */ }
+  fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`, { encoding: "utf8", mode: 0o600 });
 }
 
 function listProjects(cwd = process.cwd(), options = {}) {

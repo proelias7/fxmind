@@ -596,7 +596,7 @@ The example JSON is for `fxmind_db_query`; `fxmind_db_status`/`explore` need onl
 | `fxmind_db_schema` | `fxmind db schema [table]` | Columns / tables |
 | `fxmind_db_sample` | `fxmind db sample <table>` | Sample rows |
 | `fxmind_db_analyze` | `fxmind db analyze <table>` | Status + COUNT + indexes |
-| `fxmind_db_query` | `fxmind db query "…"` | SQL; **DELETE/DROP/TRUNCATE need user approval** (`approvedByUser` / `--yes`) |
+| `fxmind_db_query` | `fxmind db query "…"` | SQL; `SELECT`/`SHOW`/`DESCRIBE`, `INSERT`, `UPDATE … WHERE`, `CREATE` and `ALTER TABLE … ADD` run directly, **anything else (DELETE/DROP/TRUNCATE/RENAME…) needs user approval** (`approvedByUser` / `--yes`) |
 
 
 ---

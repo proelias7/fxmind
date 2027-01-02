@@ -135,7 +135,7 @@ describe("MySQL environment selection", () => {
     assert.equal((await mysql.executeSql("UPDATE users SET id=2", { root, environment: "prod-typo" })).ok, false);
     assert.equal(mysql.status({ root, environment: "prod-typo" }).ok, false);
     assert.equal(connections.length, 0);
-    assert.equal((await mysql.executeSql("UPDATE users SET id=2", { root })).ok, true);
+    assert.equal((await mysql.executeSql("UPDATE users SET id=2 WHERE id=1", { root })).ok, true);
     assert.equal(connections[0].config.host, "development.example");
     assert.equal(connections[0].queries.length, 1);
   });

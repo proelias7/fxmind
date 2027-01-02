@@ -126,11 +126,22 @@ function sendJson(res, status, data) {
   res.end(body);
 }
 
+// Room for a message with image attachments, which travel as base64.
+const MAX_BODY_BYTES = 64 * 1024 * 1024;
+
 function readBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
-    req.on("data", (chunk) => chunks.push(chunk));
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        chunks.length = 0; // keep draining, so the client still gets the answer
+        reject(new Error("request body too large"));
+      } else chunks.push(chunk);
+    });
     req.on("end", () => {
+      if (size > MAX_BODY_BYTES) return;
       const raw = Buffer.concat(chunks).toString("utf8");
       if (!raw.trim()) {
         resolve({});
@@ -1227,7 +1238,14 @@ async function handleApi(req, res, url) {
 }
 
 function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
+  let rel;
+  try {
+    rel = decodeURIComponent(url.pathname);
+  } catch {
+    res.writeHead(400);
+    res.end("Bad request");
+    return;
+  }
   if (rel === "/" || rel === "") rel = "/index.html";
   if (rel.includes("..")) {
     res.writeHead(403);
@@ -1341,8 +1359,9 @@ async function resolvePanelPort(port) {
  * The API runs programs on this machine, so only the panel itself may use it: another site open in the browser can send
  * requests to 127.0.0.1 (its Origin gives it away) or point its own name here (the Host does).
  */
+const loopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host);
+
 function trustedRequest(req) {
-  const loopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(host);
   const host = String(req.headers.host || "");
   if (!loopback(host)) return false;
   const origin = req.headers.origin;
@@ -1362,6 +1381,12 @@ function createServer() {
       res.end("Bad request");
       return;
     }
+
+    // No other site may frame the panel and trick a click on it.
+    res.setHeader("X-Frame-Options", "DENY");
+    res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (!loopback(String(host))) return sendJson(res, 403, { error: "forbidden" });
 
     // Existing bookmarks should land on management rather than displaying
     // a stale chat route or an empty chat screen.
@@ -1387,7 +1412,12 @@ function createServer() {
       return;
     }
 
-    serveStatic(req, res, url);
+    try {
+      serveStatic(req, res, url);
+    } catch {
+      if (!res.headersSent) res.writeHead(500);
+      res.end();
+    }
   });
 }
 

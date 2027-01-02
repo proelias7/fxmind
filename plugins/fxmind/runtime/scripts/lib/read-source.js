@@ -22,11 +22,20 @@ const BLOCKED_NAMES = /^(\.env.*|server\.cfg|dev\.cfg|.*\.cfg|.*\.key|.*\.pem|.*
 const BLOCKED_DIRS = new Set([".git", ".fxmind", "node_modules", ".ssh"]);
 // Credentials written inline in Lua/JSON config files.
 const SECRET_LINE =
-  /(["']?(?:password|passwd|secret|token|api[_-]?key|apikey|webhook|license|licence|steam_?webhook|connection_?string)["']?\s*[:=]\s*)(["'])[^"'\n]{4,}\2/gi;
+  /(["']?(?:password|passwd|secret|token|api[_-]?key|apikey|webhook|license|licence|steam_?webhook|connection_?string|pwd|senha)["']?\]?\s*[:=]\s*)(["'])[^"'\n]{4,}\2/gi;
 const URL_SECRET = /(https?:\/\/(?:discord(?:app)?\.com\/api\/webhooks|hooks\.[a-z.]+)\/)[^\s"']+/gi;
 
+// mysql://user:password@host and the like.
+const URL_PASSWORD = /([a-z][a-z0-9+.-]*:\/\/[^\s:/@"']*:)[^\s/"']+@/gi;
+
 function redact(text) {
-  return text.replace(SECRET_LINE, "$1$2***$2").replace(URL_SECRET, "$1***");
+  return text.replace(SECRET_LINE, "$1$2***$2").replace(URL_SECRET, "$1***").replace(URL_PASSWORD, "$1***@");
+}
+
+/** Credential files and internal state: never served, whatever the tool. `relative` is relative to the project. */
+function isBlockedPath(relative) {
+  const parts = String(relative).split(/[\\/]/);
+  return parts.some((part) => BLOCKED_DIRS.has(part)) || BLOCKED_NAMES.test(parts[parts.length - 1]);
 }
 
 function readSource(root, { path: relativePath, startLine = 1, endLine } = {}) {
@@ -45,8 +54,7 @@ function readSource(root, { path: relativePath, startLine = 1, endLine } = {}) {
   if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) {
     return { ok: false, error: "path must be a file inside the project." };
   }
-  const parts = relative.split(path.sep);
-  if (parts.some((part) => BLOCKED_DIRS.has(part)) || BLOCKED_NAMES.test(parts[parts.length - 1])) {
+  if (isBlockedPath(relative)) {
     return { ok: false, error: "this file is not readable here (credentials or internal state)." };
   }
   const stat = fs.statSync(real);
@@ -80,4 +88,4 @@ function readSource(root, { path: relativePath, startLine = 1, endLine } = {}) {
   };
 }
 
-module.exports = { readSource };
+module.exports = { isBlockedPath, redact, readSource };
