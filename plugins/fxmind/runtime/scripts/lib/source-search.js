@@ -3,11 +3,25 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { isBlockedPath, redact } = require("./read-source");
 
 const IGNORED_DIRS = [".git", ".fxmind", ".lua-definitions", ".vscode", "node_modules", "dist", "build", "vendor", "coverage"];
 // Minified bundles and source maps are single huge lines that bury real hits.
 const IGNORED_GLOBS = ["*.map", "*.min.js", "*.min.css"];
 const GIT_GREP_TIMEOUT_MS = 15_000;
+const BLOCKED_NOTE = " Credential files (.cfg, .env, keys) and .fxmind are never searched, and inline secrets are masked.";
+
+/**
+ * Lines of `content` that match, with secrets masked. The match is on the masked text:
+ * otherwise a guess of the secret itself would be confirmed by a hit.
+ */
+function matchingLines(content, needle) {
+  const hits = [];
+  redact(content).split(/\r?\n/).forEach((text, i) => {
+    if (text.toLowerCase().includes(needle)) hits.push({ line: i + 1, text: text.slice(0, 300) });
+  });
+  return hits;
+}
 
 /**
  * Whole-repo literal search through `git grep` (tracked + untracked, honoring
@@ -43,11 +57,14 @@ function gitGrep(project, folder, query, maxResults, ext) {
   for (const raw of stdout.split(/\r?\n/)) {
     const hit = /^(.*):(\d+)$/.exec(raw);
     if (!hit) continue;
+    if (isBlockedPath(path.relative(project, path.resolve(folder, hit[1])))) continue;
     files.push(hit[1]);
     total += Number(hit[2]);
   }
   const needle = query.toLowerCase();
   const matches = [];
+  let counted = 0;
+  let scannedFiles = 0;
   for (const rel of files) {
     if (matches.length >= maxResults) break;
     const absolute = path.resolve(folder, rel);
@@ -58,16 +75,19 @@ function gitGrep(project, folder, query, maxResults, ext) {
       continue;
     }
     const file = path.relative(project, absolute).replace(/\\/g, "/");
-    const lines = content.split(/\r?\n/);
-    for (let i = 0; i < lines.length && matches.length < maxResults; i += 1) {
-      if (lines[i].toLowerCase().includes(needle)) matches.push({ file, line: i + 1, text: lines[i].slice(0, 300) });
-    }
+    const hits = matchingLines(content, needle);
+    for (const hit of hits.slice(0, maxResults - matches.length)) matches.push({ file, ...hit });
+    counted += hits.length;
+    scannedFiles += 1;
   }
+  // Every file was read: report what is visible, not git's count, which includes masked lines.
+  if (scannedFiles === files.length) total = counted;
   const truncated = total > matches.length;
   let note;
   if (!total) note = "No matches in any tracked or untracked file of this directory (minified bundles/maps excluded). Absence is confirmed; do not retry this literal — try a different term or read the likely file.";
   else if (truncated) note = `${total} matches in ${files.length} files, showing ${matches.length}; narrow the directory or use a more specific literal.`;
   else note = "Complete: every tracked and untracked file was searched (case-insensitive literal).";
+  note += BLOCKED_NOTE;
   return { ok: true, engine: "git-grep", matches, total, files: files.length, truncated, note };
 }
 
@@ -125,20 +145,19 @@ function searchSource(root, { directory = ".", query, limit = 20, ext } = {}) {
     const actual = fs.realpathSync(absolute);
     const rel = path.relative(project, actual);
     if (rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) continue;
+    if (isBlockedPath(rel)) continue;
     const stat = fs.lstatSync(absolute);
     if (!stat.isFile() || stat.size > 256 * 1024 || bytes + stat.size > 8 * 1024 * 1024) continue;
     scanned += 1;
     bytes += stat.size;
     const content = fs.readFileSync(absolute, "utf8");
     if (content.includes("\0")) continue;
-    const lines = content.split(/\r?\n/);
-    for (let i = 0; i < lines.length; i += 1) {
-      if (!lines[i].toLowerCase().includes(query.toLowerCase())) continue;
-      matches.push({ file: path.relative(project, absolute).replace(/\\/g, "/"), line: i + 1, text: lines[i].slice(0, 300) });
+    for (const hit of matchingLines(content, query.toLowerCase())) {
+      matches.push({ file: path.relative(project, absolute).replace(/\\/g, "/"), ...hit });
       if (matches.length >= maxResults) { truncated = true; break; }
     }
   }
-  return { ok: true, matches, scanned, truncated, note: truncated ? "Bound reached; narrow the directory/query. No-match is not proof of absence." : "Literal case-insensitive search; generated, binary and large files excluded." };
+  return { ok: true, matches, scanned, truncated, note: (truncated ? "Bound reached; narrow the directory/query. No-match is not proof of absence." : "Literal case-insensitive search; generated, binary and large files excluded.") + BLOCKED_NOTE };
 }
 
 module.exports = { searchSource };

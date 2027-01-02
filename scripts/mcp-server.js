@@ -277,7 +277,7 @@ const TOOL_DEFS = [
   },
   {
     name: "fxmind_search",
-    description: "Read-only literal (case-insensitive) source search when memories lack coverage or for twin checks. In Git projects it covers every tracked and untracked file; returns total count, paths, line numbers and short excerpts. When the note says absence is confirmed, do not retry the same literal or trivial variants — change the term or read the likely file. Prefer a specific directory to narrow large result sets.",
+    description: "Read-only literal (case-insensitive) source search when memories lack coverage or for twin checks. In Git projects it covers every tracked and untracked file; returns total count, paths, line numbers and short excerpts. When the note says absence is confirmed, do not retry the same literal or trivial variants — change the term or read the likely file. Prefer a specific directory to narrow large result sets. Credential files (.cfg, .env, keys) are not searched and inline secrets are masked.",
     inputSchema: {
       type: "object",
       properties: {
@@ -597,7 +597,7 @@ const TOOL_DEFS = [
   {
     name: "fxmind_db_query",
     description:
-      "Execute one SQL statement against the selected MySQL environment. production is ALWAYS read-only, even with approvedByUser=true. dev is the default: SELECT/SHOW/DESCRIBE and INSERT/UPDATE are allowed; DELETE/DROP/TRUNCATE require approvedByUser=true AFTER explicit user approval.",
+      "Execute one SQL statement against the selected MySQL environment. production is ALWAYS read-only, even with approvedByUser=true. dev is the default: SELECT/SHOW/DESCRIBE, INSERT, UPDATE with WHERE, CREATE and ALTER TABLE ADD are allowed; anything else (DELETE/DROP/TRUNCATE/RENAME/UPDATE without WHERE…) requires approvedByUser=true AFTER explicit user approval.",
     inputSchema: {
       type: "object",
       properties: {
@@ -606,7 +606,7 @@ const TOOL_DEFS = [
         approvedByUser: {
           type: "boolean",
           description:
-            "Required true for DELETE/DROP/TRUNCATE after the user approved. Do not set true without asking.",
+            "Required true for DELETE/DROP/TRUNCATE and the other statements that need approval, after the user approved. Do not set true without asking.",
         },
         limit: {
           type: "number",

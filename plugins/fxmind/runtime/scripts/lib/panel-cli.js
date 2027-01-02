@@ -10,6 +10,7 @@ const { writeContextTempAsync, buildJudgeContextFile, normalizeTaskMode } = requ
 const { readPanelConfig, writePanelConfig, keyPrefix } = require("./panel-api");
 const threads = require("./panel-threads");
 const demandQueue = require("./panel-demand-queue");
+const { cmdShimArgs } = require("./cmd-shim");
 const stream = require("./panel-cli-stream");
 const panelRuns = require("./panel-runs");
 const { PACKAGE_ROOT } = require("../resolve-packs");
@@ -761,7 +762,7 @@ function execCliSync(bin, args, timeout = 8000, extra = {}) {
     opts.creationFlags = (opts.creationFlags || 0) | 0x08000000;
   }
   if (process.platform === "win32" && bin.toLowerCase().endsWith(".cmd")) {
-    return execFileSync("cmd.exe", ["/d", "/s", "/c", bin, ...args], opts);
+    return execFileSync("cmd.exe", cmdShimArgs(bin, args), { ...opts, windowsVerbatimArguments: true });
   }
   return execFileSync(bin, args, opts);
 }
@@ -965,11 +966,12 @@ function selectedExecution(cliId) {
   return resolveExecution(cliId, config.agent?.model, config.agent?.effort);
 }
 
+/** Without a saved choice agents work inside the project ("auto"); "full" (no sandbox) is opt-in. */
 const ACCESS_MODES = ["ask", "auto", "full"];
 
 function normalizeAccessMode(mode) {
-  const value = String(mode || "full").toLowerCase();
-  return ACCESS_MODES.includes(value) ? value : "full";
+  const value = String(mode || "auto").toLowerCase();
+  return ACCESS_MODES.includes(value) ? value : "auto";
 }
 
 function cliAccessArgs(cliId, accessMode) {
@@ -985,7 +987,8 @@ function cliAccessArgs(cliId, accessMode) {
   }
   if (cliId === "cursor-agent") {
     if (mode === "full") return ["--trust", "--approve-mcps"];
-    if (mode === "auto") return ["--approve-mcps"];
+    // Headless runs stop at the workspace trust prompt without --trust.
+    if (mode === "auto") return ["--trust", "--approve-mcps"];
     return [];
   }
   if (cliId === "opencode") {
@@ -1243,7 +1246,7 @@ function spawnCli(bin, args, cwd, env = {}, stdio = ["ignore", "pipe", "pipe"]) 
     stdio,
   };
   if (process.platform === "win32" && /\.(cmd|bat)$/i.test(bin)) {
-    return spawn("cmd.exe", ["/d", "/s", "/c", bin, ...args], opts);
+    return spawn("cmd.exe", cmdShimArgs(bin, args), { ...opts, windowsVerbatimArguments: true });
   }
   return spawn(bin, args, opts);
 }

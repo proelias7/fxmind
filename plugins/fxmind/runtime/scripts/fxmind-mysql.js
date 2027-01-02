@@ -22,9 +22,6 @@ const CFG_CANDIDATES = [
   "dev.cfg",
 ];
 
-const DESTRUCTIVE_RE =
-  /\b(DELETE\b|DROP\b|TRUNCATE\b|ALTER\s+TABLE\b[\s\S]*\bDROP\b|REPLACE\s+INTO\b)/i;
-
 let mysql2;
 function getMysql2() {
   if (mysql2) return mysql2;
@@ -183,74 +180,139 @@ function mysqlConfig(overrides = {}) {
   };
 }
 
-function classifySql(sql) {
-  const text = String(sql || "").trim();
-  const destructive = DESTRUCTIVE_RE.test(text);
-  const kind = destructive
-    ? "destructive"
-    : /^\s*(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i.test(text)
-      ? "read"
-      : /^\s*(INSERT|UPDATE|REPLACE)\b/i.test(text)
-        ? "write"
-        : "other";
-  return { destructive, kind };
-}
-
 /**
- * Read-only mode (FXMIND_MCP_READONLY): only one plain read query passes.
- * Comments and string literals are stripped before the keyword scan so
- * "SELECT 'drop'" is fine but "WITH x AS (…) UPDATE …" or "SELECT … INTO
- * OUTFILE" is not. MySQL executable comments (slash-star-bang) are refused.
+ * Splits SQL as the server does: comments are dropped, strings become '' and quoted names become `§n`
+ * (their text goes to `names`). `backslash: false` reads `\` as an ordinary character, which is what a
+ * server in NO_BACKSLASH_ESCAPES mode does. Returns null for what only the server can interpret
+ * (executable comments) and for an unclosed comment.
  */
-const READONLY_FORBIDDEN_RE =
-  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|RENAME|GRANT|REVOKE|LOCK|UNLOCK|CALL|DO|HANDLER|LOAD|SET|INTO|OUTFILE|DUMPFILE|LOAD_FILE|SLEEP|BENCHMARK|GET_LOCK|RELEASE_LOCK|SHUTDOWN|KILL|FLUSH|RESET|PURGE|PREPARE|EXECUTE|DEALLOCATE|INSTALL|UNINSTALL)\b/i;
-
-function stripSqlLiterals(sql) {
-  let out = "";
+function stripSqlLiterals(sql, { backslash = true } = {}) {
+  let code = "";
+  const names = [];
   for (let i = 0; i < sql.length; i += 1) {
     const ch = sql[i];
     const next = sql[i + 1];
-    if ((ch === "-" && next === "-") || ch === "#") {
+    // "--" only starts a comment before a space, a control character or the end: 1--1 is arithmetic.
+    if (ch === "#" || (ch === "-" && next === "-" && (i + 2 >= sql.length || sql.charCodeAt(i + 2) <= 32))) {
       while (i < sql.length && sql[i] !== "\n") i += 1;
-      out += " ";
+      code += " ";
       continue;
     }
     if (ch === "/" && next === "*") {
-      if (sql[i + 2] === "!") return null;
+      // MySQL runs the text of /*! */, and MariaDB also that of /*M! */.
+      if (/^M?!/i.test(sql.slice(i + 2, i + 4))) return null;
       const end = sql.indexOf("*/", i + 2);
-      i = end < 0 ? sql.length : end + 1;
-      out += " ";
+      if (end < 0) return null;
+      i = end + 1;
+      code += " ";
       continue;
     }
     if (ch === "'" || ch === '"' || ch === "`") {
-      const quote = ch;
+      let text = "";
       i += 1;
       while (i < sql.length) {
-        if (sql[i] === "\\" && quote !== "`") { i += 2; continue; }
-        if (sql[i] === quote) {
-          if (sql[i + 1] === quote) { i += 2; continue; }
-          break;
+        if (backslash && sql[i] === "\\" && ch !== "`") { text += sql[i + 1] || ""; i += 2; continue; }
+        if (sql[i] === ch) {
+          if (sql[i + 1] !== ch) break;
+          i += 1;
         }
+        text += sql[i];
         i += 1;
       }
-      out += quote === "`" ? " ident " : " '' ";
+      if (ch === "'") code += " '' ";
+      // Double quotes hold a string, or a name when the server is in ANSI_QUOTES mode.
+      else { code += ` §${names.length} `; names.push(text); }
       continue;
     }
-    out += ch;
+    code += ch;
+  }
+  return { code: code.trim().replace(/;\s*$/, "").trim(), names };
+}
+
+/** Both readings of a backslash: the server's sql_mode decides, so a statement must be fine in the two. */
+function readings(sql) {
+  const text = String(sql || "");
+  const list = [stripSqlLiterals(text)];
+  if (text.includes("\\")) list.push(stripSqlLiterals(text, { backslash: false }));
+  return list;
+}
+
+/** Name of a file/lock/delay function called through quotes (`load_file`(…)), or null. */
+function quotedCall({ code, names }, forbidden) {
+  for (const match of code.matchAll(/§(\d+)\s*\(/g)) {
+    const name = names[Number(match[1])].trim();
+    if (forbidden.test(name)) return name;
+  }
+  return null;
+}
+
+/** The text outside parentheses, so a subquery's WHERE does not count as the statement's. */
+function topLevel(code) {
+  let depth = 0;
+  let out = "";
+  for (const ch of code) {
+    if (ch === "(") depth += 1;
+    else if (ch === ")") depth = Math.max(0, depth - 1);
+    else if (depth === 0) out += ch;
   }
   return out;
 }
 
+const FILE_ACCESS_RE = /\b(OUTFILE|DUMPFILE|LOAD_FILE)\b/i;
+
+/** Whether the statement is one of the few that run without asking. Everything else needs approval. */
+function runsWithoutApproval(parsed) {
+  if (!parsed) return false;
+  const { code } = parsed;
+  if (code.includes(";") || FILE_ACCESS_RE.test(code) || quotedCall(parsed, FILE_ACCESS_RE)) return false;
+  const outer = topLevel(code);
+  if (/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|INSERT|\()/i.test(code)) return !/^EXPLAIN\b[\s\S]*\b(DELETE|DROP|TRUNCATE)\b/i.test(code);
+  if (/^WITH\b/i.test(code)) {
+    if (/\b(DELETE|REPLACE\s+INTO)\b/i.test(outer)) return false;
+    return !/\bUPDATE\b/i.test(outer.replace(/\bFOR\s+UPDATE\b/gi, "")) || /\bWHERE\b/i.test(outer);
+  }
+  if (/^UPDATE\b/i.test(code)) return /\bWHERE\b/i.test(outer);
+  if (/^CREATE\b/i.test(code)) {
+    return /^CREATE\s+(TEMPORARY\s+)?(TABLE|VIEW|DATABASE|SCHEMA|((UNIQUE|FULLTEXT|SPATIAL)\s+)?INDEX)\b/i.test(code);
+  }
+  if (/^ALTER\s+TABLE\b/i.test(code)) {
+    return /\bADD\b/i.test(outer) &&
+      !/\b(DROP|RENAME|MODIFY|CHANGE|CONVERT|TRUNCATE|DISCARD|IMPORT|EXCHANGE|REORGANIZE|COALESCE|REMOVE)\b/i.test(outer);
+  }
+  return false;
+}
+
+function classifySql(sql) {
+  const list = readings(sql);
+  const destructive = !list.every(runsWithoutApproval);
+  const code = list[0]?.code || "";
+  const kind = destructive
+    ? "destructive"
+    : /^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH|\()/i.test(code) ? "read"
+      : /^(INSERT|UPDATE)\b/i.test(code) ? "write" : "other";
+  return { destructive, kind };
+}
+
+/**
+ * Read-only mode (FXMIND_MCP_READONLY, production): only one plain read query passes.
+ * Comments and string literals are stripped before the keyword scan so
+ * "SELECT 'drop'" is fine but "WITH x AS (…) UPDATE …" or "SELECT … INTO
+ * OUTFILE" is not. Executable comments are refused.
+ */
+const READONLY_FORBIDDEN_RE =
+  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|TRUNCATE|RENAME|GRANT|REVOKE|LOCK|UNLOCK|CALL|DO|HANDLER|LOAD|SET|INTO|OUTFILE|DUMPFILE|LOAD_FILE|SLEEP|BENCHMARK|GET_LOCK|RELEASE_LOCK|SHUTDOWN|KILL|FLUSH|RESET|PURGE|PREPARE|EXECUTE|DEALLOCATE|INSTALL|UNINSTALL)\b/i;
+
 /** Returns null when the statement is a single read query, else the reason. */
 function readOnlyViolation(sql) {
-  const code = stripSqlLiterals(String(sql || ""));
-  if (code === null) return "executable comments (/*! */) are not allowed in read-only mode";
-  const body = code.trim().replace(/;\s*$/, "");
-  if (!body) return "empty query";
-  if (body.includes(";")) return "single statements only";
-  if (!/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i.test(body)) return "read-only mode: only SELECT/SHOW/DESCRIBE/EXPLAIN";
-  const hit = body.match(READONLY_FORBIDDEN_RE);
-  if (hit) return `read-only mode: "${hit[1].toUpperCase()}" is not allowed`;
+  for (const parsed of readings(sql)) {
+    if (!parsed) return "executable (/*! */) or unclosed comments are not allowed in read-only mode";
+    const { code } = parsed;
+    if (!code) return "empty query";
+    if (code.includes(";")) return "single statements only";
+    if (!/^(SELECT|SHOW|DESCRIBE|DESC|EXPLAIN|WITH)\b/i.test(code)) return "read-only mode: only SELECT/SHOW/DESCRIBE/EXPLAIN";
+    const hit = code.match(READONLY_FORBIDDEN_RE)?.[1] || quotedCall(parsed, READONLY_FORBIDDEN_RE);
+    if (hit) return `read-only mode: "${hit.toUpperCase()}" is not allowed`;
+  }
   return null;
 }
 
@@ -361,7 +423,7 @@ async function executeSql(query, options = {}) {
       needsApproval: true,
       kind,
       error:
-        "destructive SQL blocked (DELETE/DROP/TRUNCATE/…). Ask the user for approval, then retry with approvedByUser: true.",
+        "destructive SQL blocked (only SELECT/SHOW/DESCRIBE/EXPLAIN, INSERT, UPDATE with WHERE, CREATE and ALTER TABLE … ADD run without approval). Ask the user for approval, then retry with approvedByUser: true.",
       preview: sql.length > 500 ? `${sql.slice(0, 500)}…` : sql,
       config: status(options).config,
     };
@@ -525,7 +587,6 @@ async function analyzeTable(options = {}) {
 
 module.exports = {
   CFG_CANDIDATES,
-  DESTRUCTIVE_RE,
   projectRoot,
   parseConnectionString,
   readMysqlConnectionStringFromCfg,
